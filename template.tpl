@@ -113,6 +113,15 @@
   .bigqr small { display:block; font-weight:400; font-size:12.5px; opacity:.9; }
   .bigqr.ghost { background:#fff; color:#2f8f8a; border:1.5px solid #2f8f8a; }
   .bigqr.ghost small { color:var(--sub); }
+  button.bigqr { border:0; font-family:inherit; text-align:left; }
+  #qrLive { position:fixed; inset:0; z-index:9999; background:#000; display:none; flex-direction:column; align-items:center; justify-content:center; }
+  #qrLive.on { display:flex; }
+  #qrLive video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  #qrLive .frame { position:relative; width:min(70vw,70vh,340px); aspect-ratio:1; border-radius:18px; box-shadow:0 0 0 200vmax rgba(0,0,0,.45); border:3px solid #fff; }
+  #qrLive .frame.hit { border-color:#3ddc84; }
+  #qrLive .msg { position:relative; margin-top:18px; color:#fff; font-size:16px; font-weight:700; text-align:center; padding:0 20px; text-shadow:0 1px 3px #000; }
+  #qrLive .bar { position:absolute; left:0; right:0; bottom:max(24px, env(safe-area-inset-bottom)); display:flex; gap:12px; justify-content:center; }
+  #qrLive .bar button { background:rgba(255,255,255,.92); color:#222; border:0; border-radius:999px; padding:12px 20px; font-size:15px; font-weight:700; font-family:inherit; }
   /* 당첨 판매점 */
   .shop { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:4px 10px; align-items:start; padding:10px 0; border-bottom:1px dashed var(--line); }
   .shop:last-child { border-bottom:0; }
@@ -315,7 +324,8 @@
     <h2>복권 용지 QR로 확인</h2>
     <div class="muted">로또 용지 오른쪽의 QR코드를 찍으면 회차와 A~E 게임 번호를 읽어서 바로 등수를 보여 드려요. 여러 장을 한 번에 찍어도 되지만, 한 장씩 QR이 크고 선명하게 나오게 찍으면 가장 정확해요.</div>
     <div class="qrbtns">
-      <label class="bigqr" for="qrCam"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#ico-qr"/></svg><span>QR코드 찍기<small>카메라로 용지의 QR을 찍어요</small></span><input type="file" id="qrCam" accept="image/*" capture="environment"></label>
+      <button type="button" class="bigqr" id="qrLiveBtn"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#ico-qr"/></svg><span>QR코드 찍기<small>카메라를 QR에 갖다 대면 바로 읽어요 (셔터 없음)</small></span></button>
+      <input type="file" id="qrCam" accept="image/*" capture="environment" hidden>
       <label class="bigqr ghost" for="qrPic"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#ico-qr"/></svg><span>앨범에서 선택<small>찍어 둔 용지 사진으로 확인</small></span><input type="file" id="qrPic" accept="image/*"></label>
     </div>
     <div class="controls" style="margin-top:10px">
@@ -324,6 +334,7 @@
     </div>
     <div id="qrOut"></div>
     <div id="qrPhoto"></div>
+    <div id="qrLive" aria-modal="true" role="dialog"><video id="qrVideo" playsinline muted autoplay></video><div class="frame" id="qrFrame"></div><div class="msg" id="qrLiveMsg">용지의 QR코드를 네모 안에 맞춰 주세요</div><div class="bar"><button type="button" id="qrTorch" hidden>🔦 플래시</button><button type="button" id="qrSnap">📷 사진으로 찍기</button><button type="button" id="qrClose">닫기</button></div></div>
   </div>
   <div class="card">
     <h2>당첨 확인</h2>
@@ -913,7 +924,7 @@
       (d ? `<div class="muted" style="margin-top:4px">${tk.drw}회 당첨번호 <span style="white-space:nowrap">${d.nums.map(n => ball(n, true)).join("")}<span class="plus">+</span>${ball(d.bonus, true)}</span></div>` : "") +
       tk.games.map((n, i) => `<div class="game"><span class="tag">${"ABCDE"[i]} <span class="muted" style="font-weight:400">${tk.types[i]}</span></span><div>${ballsHit(n, tk.drw)}</div><div class="chips">${resultHtml(n, tk.drw)}</div></div>`).join("") +
       `<div class="pickrow" style="margin-top:8px"><span class="${tk.saved ? "ok" : "ng"}" style="font-size:13px">${tk.saved === "new" ? "저장함에 자동 저장했어요" : tk.saved === "dup" ? "저장함에 이미 있는 용지예요" : "저장하지 못했어요"}</span><a class="mini" href="#mine" data-gohist="1">저장함 보기</a>${tk.url ? `<a class="mini" href="${esc(tk.url)}" target="_blank" rel="noopener">동행복권에서 확인</a>` : ""}</div>` +
-      (d ? "" : `<div class="muted" style="margin-top:6px">추첨이 끝나고 앱이 업데이트되면(일요일 오전) 저장함에서 결과가 자동으로 보여요.</div>`) + `</div>`;
+      (d ? "" : `<div class="muted" style="margin-top:6px">추첨이 끝나고 앱이 업데이트되면(토요일 밤) 저장함에서 결과가 자동으로 보여요.</div>`) + `</div>`;
   };
   const showTickets = (raws) => {
     const seen = new Set(); qrTickets = [];
@@ -995,6 +1006,64 @@
     } catch (err) { $("#qrOut").innerHTML = `<div class="ticket"><b class="ng">${esc(err.message || err)}</b></div>`; }
   };
   $("#qrCam").onchange = onPhoto; $("#qrPic").onchange = onPhoto;
+  /* 실시간 QR 스캔: 카메라 화면을 띄우고 QR이 보이면 셔터 없이 바로 읽음. 카메라를 못 쓰면(권한 거부·미지원) 기존 사진 찍기로 */
+  const live = { stream: null, timer: 0, busy: false, det: null, cv: null };
+  const liveStop = () => {
+    clearTimeout(live.timer); live.timer = 0;
+    if (live.stream) live.stream.getTracks().forEach(t => t.stop()); live.stream = null;
+    $("#qrVideo").srcObject = null; $("#qrLive").classList.remove("on"); $("#qrFrame").classList.remove("hit"); document.body.style.overflow = "";
+  };
+  const liveTick = async () => {
+    const v = $("#qrVideo");
+    if (!live.stream) return;
+    if (v.readyState >= 2 && v.videoWidth) {
+      let text = null;
+      try {
+        if (live.det) { const r = await live.det.detect(v); const hit = r.find(x => parseTicket(x.rawValue)) || r[0]; if (hit) text = hit.rawValue; }
+        else {
+          const jsQR = await loadJsQR(), vw = v.videoWidth, vh = v.videoHeight, s = Math.min(vw, vh) * 0.8, out = Math.min(720, Math.round(s));
+          const cv = live.cv ||= document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+          cv.width = out; cv.height = out; cx.drawImage(v, (vw - s) / 2, (vh - s) / 2, s, s, 0, 0, out, out);
+          const c = jsQR(cx.getImageData(0, 0, out, out).data, out, out, { inversionAttempts: "dontInvert" }); if (c && c.data) text = c.data;
+        }
+      } catch (e) {}
+      if (text) {
+        if (parseTicket(text)) {
+          $("#qrFrame").classList.add("hit"); try { navigator.vibrate && navigator.vibrate(80); } catch (e) {}
+          liveStop(); $("#qrText").value = text; qrURL = ""; $("#qrPhoto").innerHTML = ""; showTicket(text);
+          $("#qrOut").insertAdjacentHTML("beforeend", `<div class="pickrow" style="margin-top:8px"><button class="btn" type="button" id="qrAgain">다른 용지 찍기</button></div>`);
+          $("#qrAgain").onclick = liveStart; $("#qrOut").scrollIntoView({ behavior: "smooth", block: "start" });
+          return;
+        }
+        $("#qrLiveMsg").textContent = "로또 6/45 용지의 QR이 아니에요. 용지 오른쪽 QR을 맞춰 주세요";
+      }
+    }
+    live.timer = setTimeout(liveTick, live.det ? 120 : 200);
+  };
+  const liveStart = async () => {
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { $("#qrCam").click(); return; }
+    $("#qrLiveMsg").textContent = "카메라를 켜는 중…"; $("#qrLive").classList.add("on"); document.body.style.overflow = "hidden";
+    try {
+      live.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    } catch (e) {
+      liveStop();
+      $("#qrOut").innerHTML = `<div class="ticket"><b class="ng">카메라를 켜지 못했어요.</b><div class="muted" style="margin-top:4px">${e && e.name === "NotAllowedError" ? "카메라 권한을 허용해 주세요 (브라우저 주소창 왼쪽 자물쇠 → 카메라 허용). " : ""}대신 사진으로 찍어서 확인할 수 있어요.</div><div class="pickrow" style="margin-top:8px"><button class="btn" type="button" id="qrSnap2">📷 사진으로 찍기</button></div></div>`;
+      $("#qrSnap2").onclick = () => $("#qrCam").click();
+      return;
+    }
+    const track = live.stream.getVideoTracks()[0];
+    try { const cap = track.getCapabilities ? track.getCapabilities() : {}; if (cap.focusMode && cap.focusMode.includes("continuous")) await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); $("#qrTorch").hidden = !cap.torch; } catch (e) { $("#qrTorch").hidden = true; }
+    live.torch = false;
+    if (!live.det && "BarcodeDetector" in window) { try { const f = await BarcodeDetector.getSupportedFormats(); if (f.includes("qr_code")) live.det = new BarcodeDetector({ formats: ["qr_code"] }); } catch (e) {} }
+    const v = $("#qrVideo"); v.srcObject = live.stream; try { await v.play(); } catch (e) {}
+    $("#qrLiveMsg").textContent = "용지의 QR코드를 네모 안에 맞춰 주세요";
+    liveTick();
+  };
+  $("#qrLiveBtn").onclick = liveStart;
+  $("#qrClose").onclick = liveStop;
+  $("#qrSnap").onclick = () => { liveStop(); $("#qrCam").click(); };
+  $("#qrTorch").onclick = async () => { const t = live.stream && live.stream.getVideoTracks()[0]; if (!t) return; live.torch = !live.torch; try { await t.applyConstraints({ advanced: [{ torch: live.torch }] }); } catch (e) {} };
+  document.addEventListener("visibilitychange", () => { if (document.hidden && live.stream) liveStop(); });
   $("#qrGo").onclick = () => showTicket($("#qrText").value);
   $("#qrText").onkeydown = (e) => { if (e.key === "Enter") showTicket($("#qrText").value); };
 
@@ -1006,8 +1075,8 @@
   $("#rCopy").onclick = () => copyText(reqText());
   prevReq();
   $("#upInfo").innerHTML = [
-    `매주 <b>일요일 오전</b>에 PC가 동행복권 공식 사이트에서 토요일 추첨 결과를 받아 분석과 추천 번호를 다시 계산하고, 이 링크를 새 버전으로 바꿔요.`,
-    `현재 버전은 <b>${last.drw}회</b>까지 반영됐어요 (생성일 ${D.builtAt}). 일요일 이후에도 ${last.drw}회에 머물러 있다면 PC가 꺼져 있었던 거예요. PC에서 Claude 앱을 켜면 밀린 업데이트가 실행돼요.`,
+    `매주 <b>토요일 밤 9시쯤</b> 동행복권 공식 사이트에서 추첨 결과를 받아 분석과 추천 번호를 다시 계산해요. <b>github.io 주소</b>(https://bgm5082-byte.github.io/lotto_kyungmin/)는 GitHub 서버가 업데이트해서 PC가 꺼져 있어도 돼요. claude.ai 링크는 PC가 켜져 있을 때만 업데이트돼요.`,
+    `현재 버전은 <b>${last.drw}회</b>까지 반영됐어요 (생성일 ${D.builtAt}). 일요일 이후에도 ${last.drw}회에 머물러 있다면 github.io 주소로 열어 보세요.`,
     `휴대폰에서는 페이지를 새로고침하면 최신 버전이 보여요. 저장함(확인 기록)과 설정은 이 기기에 남아 있어요.`,
   ].map(x => `<li>${x}</li>`).join("");
 

@@ -10,6 +10,10 @@ on:
     - cron: "0 0 * * 0"
     - cron: "0 0 * * 1"
   workflow_dispatch: {}
+  # 앱 화면·엔진을 고쳐서 올리면 바로 다시 만들어 게시
+  push:
+    branches: [main]
+    paths: ["engine.js", "template.tpl", "build.mjs", "ci/**", ".github/**"]
 
 permissions:
   contents: write

@@ -510,14 +510,14 @@
   const renderGames = (picks) => picks.map((p, i) => `<div class="game"><span class="tag" style="width:58px;color:${p.src === "v1" ? "#b4541a" : "#2f5bd3"}">${i + 1}. ${p.src || ""}</span><div>${p.nums.map(n => ball(n)).join("")}</div>${slipSvg(p.nums)}<div class="chips">${chipsOf(p.f, p.pop)}${slipChip(p.nums)}<button class="mini saveBtn" data-n="${p.nums.join(",")}" data-src="${p.src || ""}">저장</button></div></div>`).join("") || `<div class="muted">조건을 만족하는 조합이 없어요. 고정수나 제외수를 줄여 보세요.</div>`;
   const P = D.picks;
   $("#pickTitle").textContent = `${P.round}회 추천 조합 — 통합 ${P.picks.length}게임 (v1 방식 ${P.picks.filter(p => p.src === "v1").length} + v2 방식 ${P.picks.filter(p => p.src === "v2").length})`;
-  $("#pickSub").textContent = `동행복권 공식 ${last.drw}회까지의 데이터를 썼어요. 1~5번은 1번째 분석기(v1) 방식으로 후보 25만 개 중 필터를 통과한 ${P.pools[0].toLocaleString()}개에서 골랐어요. 6~10번은 2번째 분석기(v2) 방식으로 후보 30만 개 중 ${P.pools[1].toLocaleString()}개에서 골랐어요. 각 방식의 결과를 그대로 합쳤고, 같은 조합은 중복으로 빼요. 시드값(${P.seed})이 고정되어 있어서 언제 다시 돌려도 같은 결과가 나와요.`;
+  $("#pickSub").textContent = `동행복권 공식 ${last.drw}회까지의 데이터를 썼어요. 1~${Math.ceil(P.games / 2)}번은 1번째 분석기(v1) 방식으로 후보 25만 개 중 필터를 통과한 ${P.pools[0].toLocaleString()}개에서 골랐어요. ${Math.ceil(P.games / 2) + 1}~${P.games}번은 2번째 분석기(v2) 방식으로 후보 30만 개 중 ${P.pools[1].toLocaleString()}개에서 골랐어요. 각 방식의 결과를 그대로 합쳤고, 같은 조합은 중복으로 빼요. 시드값(${P.seed})이 고정되어 있어서 언제 다시 돌려도 같은 결과가 나와요.`;
   $("#fixedPicks").innerHTML = renderGames(P.picks);
   E.setPopModel(D.pop.model);
   const avg1 = draws.slice(-52).reduce((a, d) => a + d.w[0], 0) / 52;
   const F = E.buildFilter(draws);
   $("#criteria").innerHTML = [
-    `<b>v1 방식 (1~5번)</b> — 번호 점수(단기 0.5 · 장기 0.3 · 미출현 0.5, 샘플링 강도 0.55)와 패턴 가능도를 중심으로 골라요. 총합 상한은 90% 분위예요. 인기 조합은 규칙으로 감점해요(31 이하만, 월 번호 4개 이상, 등차수열, 같은 배수, 용지 줄 몰림). 1번째 분석기와 같은 결과가 나와요.`,
-    `<b>v2 방식 (6~10번)</b> — 아래 ①~⑤ 기준으로 골라요. 공식 당첨자 수로 학습한 인기도 모델의 비중이 가장 커요. 2번째 분석기와 같은 결과가 나와요.`,
+    `<b>v1 방식 (1~${Math.ceil(P.games / 2)}번)</b> — 번호 점수(단기 0.5 · 장기 0.3 · 미출현 0.5, 샘플링 강도 0.55)와 패턴 가능도를 중심으로 골라요. 총합 상한은 90% 분위예요. 인기 조합은 규칙으로 감점해요(31 이하만, 월 번호 4개 이상, 등차수열, 같은 배수, 용지 줄 몰림). 1번째 분석기와 같은 결과가 나와요.`,
+    `<b>v2 방식 (${Math.ceil(P.games / 2) + 1}~${P.games}번)</b> — 아래 ①~⑤ 기준으로 골라요. 공식 당첨자 수로 학습한 인기도 모델의 비중이 가장 커요. 2번째 분석기와 같은 결과가 나와요.`,
     `<b>① 패턴 필터 (필수)</b> — 과거 1등 ${draws.length}회 분포의 주류 구간만 남겨요. 총합 ${F.sumMin}~${F.sumMax}, 홀짝·저고 2:4~4:2, AC 7 이상, 연번은 2연번까지, 동일 끝수는 2수2쌍까지, 첫수와 끝수 간극 ${F.spanMin} 이상, 이월수 ${F.carryMax}개 이하, 이웃수 ${F.neighborMax}개 이하, 한 번호대에 최대 ${F.maxZone}개, 로또 용지에서 한 직선(가로·세로·대각선)에 최대 ${F.lineMax}개. 과거 1등과 똑같은 조합, 등차수열, 같은 배수만 모인 조합은 제외해요. 추천 게임들은 홀짝과 저고 비율이 서로 다른 6가지 짝(예: 홀4:짝2·저2:고4, 홀3:짝3·저4:고2)만 쓰고, 같은 비율끼리의 짝(2:4·2:4, 3:3·3:3, 4:2·4:2)은 빼요. 6가지 짝은 전체 조합 비율대로 나눠 담아요 — 1등 확률은 비율과 상관없이 같고, 한쪽으로 몰리지 않게 하려는 거예요.`,
     `<b>② 인기도 (가장 큰 비중)</b> — 공식 3·4등 당첨자 수를 판매량으로 나눈 값으로 번호별 선호도를 학습했어요. 예상 인기지수가 낮을수록 당첨됐을 때 나눠 가질 사람이 적어요. 데이터로 효과가 확인된 유일한 요소예요.`,
     `<b>③ 패턴 가능도</b> — 전체 기간 분포 70%와 최근 50회 분포 30%로, 과거 1등에서 자주 나온 모양일수록 점수를 줘요.`,

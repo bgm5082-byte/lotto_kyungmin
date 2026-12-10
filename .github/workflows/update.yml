@@ -31,10 +31,10 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
       - name: 공식 데이터 받기 + 앱 만들기
         run: LOTTO_BASE="$GITHUB_WORKSPACE/" node ci/update_ci.mjs
       - name: 바뀐 데이터 저장
@@ -46,7 +46,7 @@ jobs:
           if git diff --cached --quiet; then echo "changed=false" >> "$GITHUB_OUTPUT"; else git commit -m "데이터 자동 업데이트 $(date -u +%F)" && git push && echo "changed=true" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/configure-pages@v5
         if: steps.save.outputs.changed == 'true' || github.event_name != 'schedule'
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         if: steps.save.outputs.changed == 'true' || github.event_name != 'schedule'
         with:
           path: app

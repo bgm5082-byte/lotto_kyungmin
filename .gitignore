@@ -1,0 +1,8 @@
+# 이 PC 전용 (GitHub 에는 안 올림)
+_backup_*/
+test/
+app/
+update.mjs
+shops_update.mjs
+*.bat
+*.txt

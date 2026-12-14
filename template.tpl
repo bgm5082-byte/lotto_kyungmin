@@ -1094,11 +1094,15 @@
   };
   const liveStart = async () => {
     FX.unlock();
-    const noCam = (why) => {
-      $("#qrOut").innerHTML = `<div class="ticket"><b class="ng">카메라 화면을 열지 못했어요.</b><div class="muted" style="margin-top:4px">${why} 대신 사진으로 찍어서 확인할 수 있어요.</div><div class="pickrow" style="margin-top:8px"><button class="btn" type="button" id="qrSnap2">📷 사진으로 찍기</button></div></div>`;
+    const GH = "https://bgm5082-byte.github.io/lotto_kyungmin/#mine";
+    const inFrame = (() => { try { return window.top !== window; } catch (e) { return true; } })();
+    const noCam = (why, frame) => {
+      $("#qrOut").innerHTML = frame
+        ? `<div class="ticket"><b class="ng">여기(Claude 앱 안)에서는 카메라를 바로 쓸 수 없어요.</b><div class="muted" style="margin-top:4px">Claude 앱이 안쪽 화면의 카메라 사용을 막아요. 아래 버튼으로 <b>Safari·Chrome에서 열면</b> QR에 갖다 대기만 해도 바로 읽혀요. 열린 화면에서 공유 → <b>홈 화면에 추가</b>를 해 두면 다음부터 앱처럼 바로 열 수 있어요.</div><div class="pickrow" style="margin-top:8px"><a class="btn" href="${GH}" target="_blank" rel="noopener">브라우저에서 열기</a><button class="btn ghost" type="button" id="qrSnap2">📷 여기서 사진으로 찍기</button></div></div>`
+        : `<div class="ticket"><b class="ng">카메라 화면을 열지 못했어요.</b><div class="muted" style="margin-top:4px">${why} 대신 사진으로 찍어서 확인할 수 있어요.</div><div class="pickrow" style="margin-top:8px"><button class="btn" type="button" id="qrSnap2">📷 사진으로 찍기</button></div></div>`;
       $("#qrSnap2").onclick = () => $("#qrCam").click(); FX.sound("error");
     };
-    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { noCam(/claude\.ai/.test(location.hostname + document.referrer) || window.top !== window ? "이 화면(claude.ai 안)에서는 카메라를 바로 쓸 수 없어요. github.io 주소(https://bgm5082-byte.github.io/lotto_kyungmin/)로 열면 갖다 대기만 해도 읽혀요." : "이 브라우저는 카메라 화면을 지원하지 않아요."); return; }
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { noCam("이 브라우저는 카메라 화면을 지원하지 않아요.", inFrame); return; }
     $("#qrLiveMsg").textContent = "카메라를 켜는 중…"; $("#qrLive").classList.add("on"); document.body.style.overflow = "hidden";
     const detP = (async () => {
       if ("BarcodeDetector" in window) { try { const f = await BarcodeDetector.getSupportedFormats(); if (f.includes("qr_code")) return new BarcodeDetector({ formats: ["qr_code"] }); } catch (e) {} }
@@ -1108,6 +1112,7 @@
       live.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
     } catch (e) {
       liveStop();
+      if (inFrame) { noCam("", true); return; }
       noCam(e && e.name === "NotAllowedError" ? "카메라 권한이 꺼져 있어요. 브라우저 설정(주소창 왼쪽 자물쇠 또는 aA 메뉴)에서 카메라를 허용해 주세요." : window.top !== window ? "이 화면(claude.ai 안)에서는 카메라를 바로 쓸 수 없어요. github.io 주소(https://bgm5082-byte.github.io/lotto_kyungmin/)로 열면 갖다 대기만 해도 읽혀요." : "카메라를 켤 수 없어요(" + esc(e && e.name || "오류") + ").");
       return;
     }

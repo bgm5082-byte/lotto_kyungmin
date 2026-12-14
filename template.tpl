@@ -220,6 +220,12 @@
   <symbol id="ico-menu" viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="3"><rect x="5" y="5" width="6" height="6"/><rect x="5" y="16" width="6" height="6"/><rect x="5" y="27" width="6" height="6"/><rect x="5" y="38" width="6" height="6"/><path d="M17 8h27M17 19h27M17 30h27M17 41h27"/></g></symbol>
 </svg>
 <main>
+<div class="card" id="moveBanner" hidden style="border:2px solid #2f8f8a;background:#effaf8">
+  <h2 style="margin-bottom:6px">📢 앱 주소가 바뀌었어요</h2>
+  <div class="muted" style="font-size:13.5px;line-height:1.6">이 주소(claude.ai)는 <b>QR 갖다 대기 인식이 안 되고</b>, 업데이트도 늦을 수 있어요. 아래 버튼을 누르면 <b>저장함 기록까지 그대로</b> 새 주소로 옮겨져요. 열린 화면(Safari·Chrome)에서 <b>공유 → 홈 화면에 추가</b>를 해 주세요.</div>
+  <div class="pickrow" style="margin-top:10px"><a class="btn" id="moveGo" href="https://bgm5082-byte.github.io/lotto_kyungmin/" target="_blank" rel="noopener">기록 들고 새 주소로 이동</a><span class="muted" id="moveInfo"></span></div>
+  <div class="muted" style="margin-top:8px">홈 화면 앱에서 기록이 안 보이면: 저장함 → <b>다른 기기로 옮기기</b> 칸에 붙여 넣고 불러오기를 누르세요. (버튼을 누를 때 옮기기 링크가 복사돼요)</div>
+</div>
 <section id="s-pick" class="on">
   <div class="card">
     <h2 id="pickTitle"></h2>
@@ -526,6 +532,9 @@
   document.addEventListener("click", (e) => { if ($("#appbar").classList.contains("open") && !e.target.closest("#appbar")) setMenu(false); });
   $("#qrTop").addEventListener("click", () => { setMenu(false); if (location.hash !== "#mine") location.hash = "mine"; liveStart(); });
   window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
+  /* 예전 주소에서 넘어온 기록: #import=… (주소의 # 뒤는 서버로 전송되지 않음) → 먼저 떼어 두고 저장함 화면으로 */
+  const IMPORT = /^#import=/.test(location.hash) ? location.hash.slice(8) : null;
+  if (IMPORT) { try { history.replaceState(null, "", location.pathname + location.search + "#mine"); } catch (e) { location.hash = "mine"; } }
   showTab(location.hash.slice(1));
 
   /* 추천 번호 */
@@ -910,13 +919,35 @@
   $("#mDel").onclick = () => { if ($("#mDel").dataset.sure) { hist = []; saveHist(); renderBox(); $("#mDel").textContent = "전부 삭제"; delete $("#mDel").dataset.sure; toast("모두 삭제했어요"); } else { $("#mDel").dataset.sure = 1; $("#mDel").textContent = "한 번 더 누르면 전부 삭제"; setTimeout(() => { $("#mDel").textContent = "전부 삭제"; delete $("#mDel").dataset.sure; }, 3000); } };
   $("#mCopy").onclick = () => copyText(hist.slice().sort((a, b) => b.drw - a.drw).map(r => { const s = recState(r); return `[${r.drw}회] ${KIND[r.kind] || r.kind} · 저장 ${r.at}${r.memo ? " · " + r.memo : ""} · ${s.pending ? "추첨 전" : s.best ? "최고 " + s.best + "등" : "낙첨"}\n` + r.games.map((g, i) => `  ${r.kind === "QR" ? "ABCDE"[i] : i + 1}. ${g.map(n => String(n).padStart(2, "0")).join(" ")}${s.pending ? "" : s.ranks[i] ? "  → " + s.ranks[i] + "등" : ""}`).join("\n"); }).join("\n\n") || "기록 없음");
   $("#bkCopy").onclick = () => copyText("LOTTOAPP-BACKUP:" + JSON.stringify(hist));
+  /* 기록 합치기 (백업 코드·주소 이동 공용): 같은 기록은 한 번만 */
+  const importHist = (arr) => {
+    if (!Array.isArray(arr)) throw new Error("bad");
+    let n = 0; arr.forEach(r => { if (r && Number.isInteger(r.drw) && Array.isArray(r.games) && r.games.every(g => Array.isArray(g) && g.length === 6 && g.every(x => Number.isInteger(x) && x >= 1 && x <= 45)) && !hist.some(h => sigOf(h) === sigOf(r))) { hist.push({ id: String(r.id || Date.now().toString(36) + n), kind: KIND[r.kind] ? r.kind : "직접", drw: r.drw, games: r.games, types: Array.isArray(r.types) ? r.types.map(String) : undefined, at: String(r.at || ""), last: String(r.last || r.at || ""), memo: String(r.memo || "").slice(0, 60) }); n++; } });
+    saveHist(); renderBox(); return n;
+  };
+  /* 주소 이동용 코드: 기록 JSON → UTF-8 → base64url */
+  const packHist = () => { const b = new TextEncoder().encode(JSON.stringify(hist.map(r => ({ kind: r.kind, drw: r.drw, games: r.games, types: r.types, at: r.at, last: r.last, memo: r.memo || undefined })))); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+  const unpackHist = (code) => { const s = atob(code.replace(/-/g, "+").replace(/_/g, "/")), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return JSON.parse(new TextDecoder().decode(b)); };
   $("#bkLoad").onclick = () => {
     try {
-      const raw = $("#bkText").value.trim().replace(/^LOTTOAPP-BACKUP:/, ""), arr = JSON.parse(raw); if (!Array.isArray(arr)) throw 0;
-      let n = 0; arr.forEach(r => { if (r && Number.isInteger(r.drw) && Array.isArray(r.games) && r.games.every(g => Array.isArray(g) && g.length === 6 && g.every(x => Number.isInteger(x) && x >= 1 && x <= 45)) && !hist.some(h => sigOf(h) === sigOf(r))) { hist.push({ id: String(r.id || Date.now().toString(36) + n), kind: KIND[r.kind] ? r.kind : "직접", drw: r.drw, games: r.games, types: Array.isArray(r.types) ? r.types.map(String) : undefined, at: String(r.at || ""), last: String(r.last || r.at || ""), memo: String(r.memo || "").slice(0, 60) }); n++; } });
-      saveHist(); renderBox(); $("#bkText").value = ""; toast(n ? `기록 ${n}개를 불러왔어요` : "새로 들어갈 기록이 없어요");
-    } catch (e) { toast("백업 코드가 올바르지 않아요"); }
+      const t = $("#bkText").value.trim(), m = t.match(/#import=([A-Za-z0-9_-]+)/);
+      const n = importHist(m ? unpackHist(m[1]) : JSON.parse(t.replace(/^LOTTOAPP-BACKUP:/, "")));
+      $("#bkText").value = ""; toast(n ? `기록 ${n}개를 불러왔어요` : "새로 들어갈 기록이 없어요"); if (n) FX.sound("save");
+    } catch (e) { toast("백업 코드가 올바르지 않아요"); FX.sound("error"); }
   };
+  if (IMPORT) { try { const n = importHist(unpackHist(IMPORT)); setTimeout(() => { toast(n ? `예전 주소의 기록 ${n}개를 옮겨 왔어요` : "옮겨 올 새 기록이 없어요 (이미 다 있어요)"); }, 600); } catch (e) { toast("기록을 옮기지 못했어요. 저장함 → 다른 기기로 옮기기로 해 주세요"); } }
+  /* 예전 주소(claude.ai 등)에서 열면 새 주소로 옮기기 안내 */
+  const NEWHOST = "bgm5082-byte.github.io";
+  if (/^https?:$/.test(location.protocol) && location.hostname !== NEWHOST) {
+    $("#moveBanner").hidden = false;
+    const refreshMove = () => { $("#moveInfo").textContent = hist.length ? `저장함 기록 ${hist.length}개를 함께 옮겨요` : "저장함 기록은 없어요"; };
+    refreshMove();
+    $("#moveGo").onclick = function () {
+      const link = "https://" + NEWHOST + "/lotto_kyungmin/" + (hist.length ? "#import=" + packHist() : "#pick");
+      this.href = link; refreshMove();
+      try { navigator.clipboard && navigator.clipboard.writeText(link).catch(() => {}); } catch (e) {}
+    };
+  }
   renderBox();
   $("#cRound").innerHTML = `<option value="${last.drw + 1}">${last.drw + 1}회 (다음 추첨)</option>` + draws.slice().reverse().map(d => `<option value="${d.drw}">${d.drw}회 (${d.date})</option>`).join("");
   $("#cRound").value = last.drw;

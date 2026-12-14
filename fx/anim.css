@@ -1,0 +1,104 @@
+/* 민이의 로또 분석기 - 애니메이션 스타일 (fx/anim.css)
+   window.LottoAnim(fx/anim.js)과 함께 사용. 모든 효과는 코드로만 그림. */
+
+/* ---------- 1. 광택 3D 공 (.ball / .ball.sm 공통, b1~b5 색 유지) ---------- */
+.ball {
+  position: relative;
+  z-index: 0; /* ::before 하이라이트를 배경 위 / 숫자 아래에 두기 위한 스택 */
+  box-shadow: inset 0 -3px 5px rgba(0,0,0,.22), inset 0 2px 2px rgba(255,255,255,.28), 0 1px 2px rgba(0,0,0,.22);
+  text-shadow: 0 1px 2px rgba(0,0,0,.38);
+}
+.ball::before {
+  content: "";
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+  border-radius: 50%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 31% 24%, rgba(255,255,255,.85) 0, rgba(255,255,255,.32) 11%, rgba(255,255,255,0) 27%),
+    radial-gradient(circle at 50% 118%, rgba(0,0,0,.2) 0, rgba(0,0,0,0) 58%);
+}
+.ball.sm { box-shadow: inset 0 -2px 3px rgba(0,0,0,.22), inset 0 1px 1px rgba(255,255,255,.28), 0 1px 1px rgba(0,0,0,.2); }
+
+/* ---------- 2. revealBalls: 튀어나와 굴러 들어오기 ---------- */
+.lfx-pre { opacity: 0; }
+.lfx-in { animation: lfx-roll .46s ease-out both; will-change: transform, opacity; }
+@keyframes lfx-roll {
+  0%   { opacity: 0; transform: translate(-22px,-12px) scale(.25) rotate(-240deg); }
+  55%  { opacity: 1; transform: translate(2px,1px) scale(1.12) rotate(12deg); }
+  78%  { transform: translate(0,0) scale(.96) rotate(-4deg); }
+  100% { opacity: 1; transform: none; }
+}
+
+/* ---------- 3. 추첨기 ---------- */
+.lfx-mach { position: relative; width: 100%; margin: 0 auto; transition: opacity .4s ease, transform .4s ease; }
+.lfx-mach canvas { display: block; width: 100%; }
+.lfx-mach.lfx-out { opacity: 0; transform: scale(.96); }
+.lfx-mcap { text-align: center; font-size: 13px; color: #5d6678; font-weight: 700; margin-top: 4px; }
+.lfx-mcap::after { content: "..."; display: inline-block; width: 0; overflow: hidden; vertical-align: bottom; text-align: left; animation: lfx-dots 1.2s steps(4,end) infinite; }
+@keyframes lfx-dots { to { width: 1.25em; } }
+.lfx-mrow { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; min-height: 40px; padding: 2px 0; }
+.lfx-drop { animation: lfx-drop .45s cubic-bezier(.2,.9,.3,1.3) both; }
+@keyframes lfx-drop {
+  0%   { opacity: 0; transform: translate(14px,-26px) scale(.4) rotate(160deg); }
+  60%  { opacity: 1; transform: translate(0,3px) scale(1.1) rotate(-8deg); }
+  100% { opacity: 1; transform: none; }
+}
+
+/* ---------- 5. QR 스캔 프레임 ---------- */
+.lfx-scan { position: absolute; top: 0; left: 0; right: 0; bottom: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.lfx-scan i { position: absolute; display: block; }
+.lfx-scan .lfx-line { left: 0; right: 0; top: 0; height: 100%; animation: lfx-scan 2.2s ease-in-out infinite alternate; will-change: transform; }
+.lfx-scan .lfx-line::before {
+  content: ""; position: absolute; left: 7%; right: 7%; top: 0; height: 3px; border-radius: 3px;
+  background: linear-gradient(90deg, rgba(79,216,255,0), #4fd8ff 18%, #fff 50%, #4fd8ff 82%, rgba(79,216,255,0));
+  box-shadow: 0 0 10px 2px rgba(79,216,255,.65);
+}
+.lfx-scan .lfx-line::after {
+  content: ""; position: absolute; left: 7%; right: 7%; top: -22px; height: 47px;
+  background: linear-gradient(rgba(79,216,255,0), rgba(79,216,255,.16) 47%, rgba(79,216,255,0));
+}
+@keyframes lfx-scan { from { transform: translateY(4%); } to { transform: translateY(95%); } }
+.lfx-scan .lfx-c { width: 16%; height: 16%; border: 0 solid #4fd8ff; filter: drop-shadow(0 0 3px rgba(79,216,255,.8)); animation: lfx-breathe 1.6s ease-in-out infinite; transition: border-color .2s; }
+.lfx-scan .tl { top: 7%; left: 7%; border-top-width: 4px; border-left-width: 4px; border-top-left-radius: 10px; transform-origin: 0 0; }
+.lfx-scan .tr { top: 7%; right: 7%; border-top-width: 4px; border-right-width: 4px; border-top-right-radius: 10px; transform-origin: 100% 0; }
+.lfx-scan .bl { bottom: 7%; left: 7%; border-bottom-width: 4px; border-left-width: 4px; border-bottom-left-radius: 10px; transform-origin: 0 100%; }
+.lfx-scan .br { bottom: 7%; right: 7%; border-bottom-width: 4px; border-right-width: 4px; border-bottom-right-radius: 10px; transform-origin: 100% 100%; }
+@keyframes lfx-breathe { 50% { transform: scale(.88); } }
+.lfx-scan .lfx-flash { top: 0; left: 0; right: 0; bottom: 0; opacity: 0; background: radial-gradient(circle, rgba(61,220,132,.15), rgba(61,220,132,.5)); }
+.lfx-scan.lfx-hit .lfx-line { display: none; }
+.lfx-scan.lfx-hit .lfx-c { border-color: #3ddc84; filter: drop-shadow(0 0 4px rgba(61,220,132,.9)); animation: lfx-lock .35s ease-out both; }
+.lfx-scan.lfx-hit .lfx-flash { animation: lfx-flash .6s ease-out both; }
+@keyframes lfx-lock { from { transform: scale(1.25); } to { transform: scale(1); } }
+@keyframes lfx-flash { 0% { opacity: 0; } 25% { opacity: 1; } 100% { opacity: .25; } }
+
+/* ---------- 6. 카운트업 숫자 ---------- */
+.lfx-num { font-variant-numeric: tabular-nums; }
+
+/* ---------- 7. 누름 효과 (LottoAnim.pressFx()가 html에 .lfx-press 추가) ---------- */
+html.lfx-press button:not(:disabled), html.lfx-press .btn, html.lfx-press .mini, html.lfx-press .bigqr {
+  transition: transform .12s ease, filter .12s ease;
+}
+html.lfx-press button:not(:disabled):active, html.lfx-press .btn:active, html.lfx-press .mini:active, html.lfx-press .bigqr:active {
+  transform: scale(.97);
+  filter: brightness(.96);
+  transition-duration: .05s;
+}
+
+/* ---------- 8. 탭 전환 (Web Animations 미지원 시 대체) ---------- */
+.lfx-tab { animation: lfx-tab .26s cubic-bezier(.2,.7,.3,1) both; }
+@keyframes lfx-tab { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* ---------- 동작 줄이기 / 인쇄: 즉시 최종 상태 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .lfx-pre { opacity: 1 !important; }
+  .lfx-in, .lfx-drop, .lfx-tab, .lfx-mcap::after, .lfx-scan .lfx-c, .lfx-scan .lfx-flash { animation: none !important; }
+  .lfx-scan .lfx-line { display: none; }
+  .lfx-scan.lfx-hit .lfx-flash { opacity: .3; }
+  .lfx-mach { transition: none; }
+  html.lfx-press button:active, html.lfx-press .btn:active, html.lfx-press .mini:active, html.lfx-press .bigqr:active { transform: none; transition: none; }
+}
+@media print {
+  .lfx-pre { opacity: 1 !important; }
+  .lfx-in, .lfx-drop { animation: none !important; }
+}

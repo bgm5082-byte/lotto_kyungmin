@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LottoSound 테스트</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; margin: 16px; background: #f6f7fb; color: #222; }
+  h1 { font-size: 18px; }
+  h2 { font-size: 14px; margin: 18px 0 6px; color: #555; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { font-size: 15px; padding: 12px 14px; border: 0; border-radius: 10px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+  button:active { transform: scale(.97); }
+  #mute { background: #222; color: #fff; }
+  #log { font: 12px monospace; color: #666; margin-top: 16px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>민이의 로또 분석기 — 효과음 테스트</h1>
+<div class="row"><button id="mute"></button></div>
+
+<h2>UI</h2>
+<div class="row">
+  <button data-s="tap">tap</button>
+  <button data-s="toggle">toggle</button>
+  <button data-s="reveal">reveal</button>
+  <button data-s="scan">scan</button>
+  <button data-s="save">save</button>
+  <button data-s="error">error</button>
+  <button data-s="lose">lose</button>
+</div>
+
+<h2>추첨</h2>
+<div class="row">
+  <button data-s="ball" data-o='{"i":0,"n":7}'>ball i=0</button>
+  <button data-s="ball" data-o='{"i":6,"n":44}'>ball i=6</button>
+  <button id="draw">roll → 공 7개</button>
+  <button id="roll">roll 5초</button>
+  <button id="stop">roll 정지</button>
+</div>
+
+<h2>당첨</h2>
+<div class="row">
+  <button data-s="win" data-o='{"rank":5}'>5등</button>
+  <button data-s="win" data-o='{"rank":4}'>4등</button>
+  <button data-s="win" data-o='{"rank":3}'>3등</button>
+  <button data-s="win" data-o='{"rank":2}'>2등</button>
+  <button data-s="win" data-o='{"rank":1}'>1등</button>
+</div>
+
+<h2>진동</h2>
+<div class="row"><button id="vib">vibrate [30,40,30]</button></div>
+
+<div id="log"></div>
+
+<script src="sound.js"></script>
+<script>
+  var S = window.LottoSound, log = document.getElementById('log'), stopRoll = function () {};
+  function msg(t) { log.textContent = t + '\n' + log.textContent; }
+  function paintMute() { document.getElementById('mute').textContent = S.muted ? '🔇 소리 꺼짐 (켜기)' : '🔊 소리 켜짐 (끄기)'; }
+  paintMute();
+  msg('supported: ' + S.supported);
+
+  document.getElementById('mute').onclick = function () { msg('muted → ' + S.toggleMute()); paintMute(); };
+  document.querySelectorAll('[data-s]').forEach(function (b) {
+    b.onclick = function () {
+      var o = b.dataset.o ? JSON.parse(b.dataset.o) : undefined;
+      S.play(b.dataset.s, o); msg('play ' + b.dataset.s + (b.dataset.o || ''));
+    };
+  });
+  document.getElementById('roll').onclick = function () { stopRoll(); stopRoll = S.play('roll', { ms: 5000 }); };
+  document.getElementById('stop').onclick = function () { stopRoll(); };
+  document.getElementById('draw').onclick = function () {
+    S.play('roll', { ms: 1200 });
+    var nums = [3, 11, 19, 27, 33, 42, 8];
+    nums.forEach(function (n, i) { setTimeout(function () { S.play('ball', { i: i, n: n }); }, 1300 + i * 350); });
+    setTimeout(function () { S.play('reveal'); }, 1300 + 7 * 350);
+  };
+  document.getElementById('vib').onclick = function () { msg('vibrate → ' + S.vibrate([30, 40, 30])); };
+</script>
+</body>
+</html>

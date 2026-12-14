@@ -7,6 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="로또분석">
 <title>민이의 로또 분석기</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
   :root { color-scheme:light; --bg:#f6f7f9; --card:#fff; --ink:#1d2433; --sub:#5d6678; --line:#e3e6ec; --acc:#2f5bd3; --good:#1f8a4c; --warn:#b4541a; }
   * { box-sizing: border-box; }
@@ -99,6 +102,8 @@
   .iconbtn { display:inline-flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; min-width:58px; min-height:52px; padding:4px 6px; border:0; background:none; border-radius:10px; cursor:pointer; color:#2f8f8a; font:inherit; font-size:11.5px; }
   .iconbtn span { color:var(--sub); }
   .iconbtn svg { width:30px; height:30px; }
+  .iconbtn .sndico { font-size:24px; line-height:30px; height:30px; }
+  .iconbtn.off .sndico { filter:grayscale(1); opacity:.55; }
   .iconbtn:hover, .iconbtn:focus-visible, .iconbtn[aria-expanded=true] { background:#e8f4f3; outline:none; }
   #tabs { display:none; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; max-width:1180px; margin:0 auto; padding:4px 16px 12px; }
   .appbar.open #tabs { display:grid; }
@@ -175,6 +180,7 @@
   .note.warn { background:#fdf0ec; color:var(--warn); }
   button:disabled { opacity:.45; cursor:default; }
   @media (prefers-reduced-motion:reduce) { .toast { transition:none; } }
+/*__FXCSS__*/
 </style>
 </head>
 <body>
@@ -186,9 +192,10 @@
 <div class="appbar" id="appbar">
   <div class="bar">
     <div class="cur"><span class="muted">지금 보는 화면</span><b id="curTab">추천 번호</b></div>
-    <label class="iconbtn" for="qrCam" id="qrTop" title="QR코드로 당첨 확인">
+    <button class="iconbtn" id="sndBtn" type="button" title="효과음 켜기/끄기" aria-pressed="false"><b class="sndico" aria-hidden="true">🔊</b><span id="sndTxt">소리</span></button>
+    <button class="iconbtn" type="button" id="qrTop" title="QR코드로 당첨 확인">
       <svg viewBox="0 0 48 48" aria-hidden="true"><use href="#ico-qr"/></svg><span>QR코드</span>
-    </label>
+    </button>
     <button class="iconbtn" id="menuBtn" aria-expanded="false" aria-controls="tabs" title="목차">
       <svg viewBox="0 0 48 48" aria-hidden="true"><use href="#ico-menu"/></svg><span>목차</span>
     </button>
@@ -469,6 +476,9 @@
 /*__ENGINE__*/
 </script>
 <script>
+/*__FXJS__*/
+</script>
+<script>
 (function () {
   "use strict";
   const E = window.LottoEngine, D = window.LOTTO_DATA, draws = D.draws, last = draws[draws.length - 1];
@@ -484,6 +494,14 @@
   const store = { get(k, d) { try { const v = localStorage.getItem("lottoApp." + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem("lottoApp." + k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
   const toastEl = document.createElement("div"); toastEl.className = "toast"; document.body.appendChild(toastEl);
   let toastT; const toast = (m) => { toastEl.textContent = m; toastEl.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove("on"), 1800); };
+  /* 효과음·애니메이션 (fx/sound.js → window.LottoSound, fx/anim.js → window.LottoAnim). 없거나 오류여도 앱은 그대로 동작 */
+  const FX = {
+    unlock() { try { window.LottoSound && LottoSound.unlock(); } catch (e) {} },
+    sound(n, o) { try { return window.LottoSound ? LottoSound.play(n, o) : null; } catch (e) { return null; } },
+    vibrate(p) { try { window.LottoSound ? LottoSound.vibrate(p) : navigator.vibrate && navigator.vibrate(p); } catch (e) {} },
+    A(name, ...args) { try { return window.LottoAnim && LottoAnim[name] ? LottoAnim[name](...args) : null; } catch (e) { return null; } },
+    scanFx(el) { return FX.A("scanFx", el); },
+  };
   const copyText = async (t) => { try { await navigator.clipboard.writeText(t); toast("복사했어요"); } catch (e) { const a = document.createElement("textarea"); a.value = t; document.body.appendChild(a); a.select(); let ok = false; try { ok = document.execCommand("copy"); } catch (x) {} a.remove(); toast(ok ? "복사했어요" : "복사가 막혀 있어요. 길게 눌러 직접 복사해 주세요"); } };
 
   /* 상태 표시 */
@@ -506,7 +524,7 @@
   $("#menuBtn").onclick = () => setMenu(!$("#appbar").classList.contains("open"));
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") setMenu(false); });
   document.addEventListener("click", (e) => { if ($("#appbar").classList.contains("open") && !e.target.closest("#appbar")) setMenu(false); });
-  $("#qrTop").addEventListener("click", () => { setMenu(false); if (location.hash !== "#mine") location.hash = "mine"; });
+  $("#qrTop").addEventListener("click", () => { setMenu(false); if (location.hash !== "#mine") location.hash = "mine"; liveStart(); });
   window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
   showTab(location.hash.slice(1));
 
@@ -757,27 +775,38 @@
     if (!base || slipSet()) c.slip = Object.assign({}, G.slip);
     return c;
   };
-  function runGen() {
+  let genBusy = false;
+  async function runGen() {
+    if (genBusy) return;
     addNums("fix"); addNums("ex");
     const st = checkCond();
-    if (st.warn.length) { toast("조건을 확인해 주세요"); $("#gCheck").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    if (st.warn.length) { toast("조건을 확인해 주세요"); FX.sound("error"); $("#gCheck").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
     const games = Math.max(1, Math.min(50, +$("#gGames").value || 10)); $("#gGames").value = games;
     const opts = { mode: $("#gMode").value, games, candidates: 60000, seed: 1 + Math.floor(Math.random() * 1e9), weights: PRESETS[$("#gPreset").value], wPop: +$("#gPop").value, fixed: gFix.slice(), exclude: gEx.slice(), cond: buildCond(st) };
-    $("#genCard").hidden = false; $("#genOut").innerHTML = `<div class="muted">계산 중…</div>`; $("#genTitle").textContent = "뽑은 조합";
+    genBusy = true; $("#gRun").disabled = true;
+    $("#genCard").hidden = false; $("#genTitle").textContent = "뽑은 조합";
+    $("#genOut").innerHTML = `<div id="genMachine" class="genMachine"></div><div class="muted" id="genMsg" style="text-align:center">번호를 섞는 중…</div>`;
     $("#genCard").scrollIntoView({ behavior: "smooth", block: "start" });
-    setTimeout(() => {
-      const t = performance.now();
-      let g = E.generate(draws, opts), more = false;
-      if (g.picks.length < games) { more = true; g = E.generate(draws, Object.assign({}, opts, { candidates: 200000, maxOverlap: 4, maxUse: games })); }
-      lastGen = g.picks;
-      const ms = Math.round(performance.now() - t);
-      $("#genTitle").textContent = `뽑은 조합 ${g.picks.length}게임 · ${last.drw + 1}회용`;
-      $("#genOut").innerHTML = !g.picks.length ? `<div class="note warn"><b>모든 조건을 함께 만족하는 조합을 찾지 못했어요.</b><br>②~⑦ 중 하나를 '상관없음'(기본)으로 바꾸거나 범위를 넓혀 보세요. 고정수·제외수를 줄여도 돼요.</div>` :
-        renderGames(g.picks) + `<div class="muted" style="margin-top:6px">조건 통과 후보 ${g.poolSize.toLocaleString()}개 중에서 골랐어요 · ${(ms / 1000).toFixed(1)}초` +
-        (more ? `<br>조건이 좁아서 후보를 더 많이 만들고, 게임끼리 겹치는 번호 제한도 풀어서 다시 뽑았어요.` : "") +
-        (g.picks.length && g.picks.length < games ? `<br><b>조건에 맞는 조합이 부족해서 ${g.picks.length}게임만 나왔어요.</b> 조건을 조금 넓혀 보세요.` : "") + `</div>`;
-      $("#gSaveAll").disabled = $("#gCopy").disabled = !g.picks.length;
-    }, 40);
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    const mc = FX.A("machine", $("#genMachine"), {});
+    await sleep(mc ? 900 : 40);
+    const t = performance.now();
+    let g = E.generate(draws, opts), more = false;
+    if (g.picks.length < games) { more = true; g = E.generate(draws, Object.assign({}, opts, { candidates: 200000, maxOverlap: 4, maxUse: games })); }
+    lastGen = g.picks;
+    const ms = Math.round(performance.now() - t);
+    if (mc) {
+      try { if (g.picks.length && mc.drawOut) { $("#genMsg").textContent = "1번 게임 추첨!"; await mc.drawOut(g.picks[0].nums, { interval: 420 }); await sleep(300); } } catch (e) {}
+      try { mc.stop(); } catch (e) {}
+    }
+    $("#genTitle").textContent = `뽑은 조합 ${g.picks.length}게임 · ${last.drw + 1}회용`;
+    $("#genOut").innerHTML = !g.picks.length ? `<div class="note warn"><b>모든 조건을 함께 만족하는 조합을 찾지 못했어요.</b><br>②~⑦ 중 하나를 '상관없음'(기본)으로 바꾸거나 범위를 넓혀 보세요. 고정수·제외수를 줄여도 돼요.</div>` :
+      renderGames(g.picks) + `<div class="muted" style="margin-top:6px">조건 통과 후보 ${g.poolSize.toLocaleString()}개 중에서 골랐어요 · 계산 ${(ms / 1000).toFixed(1)}초` +
+      (more ? `<br>조건이 좁아서 후보를 더 많이 만들고, 게임끼리 겹치는 번호 제한도 풀어서 다시 뽑았어요.` : "") +
+      (g.picks.length && g.picks.length < games ? `<br><b>조건에 맞는 조합이 부족해서 ${g.picks.length}게임만 나왔어요.</b> 조건을 조금 넓혀 보세요.` : "") + `</div>`;
+    if (g.picks.length) { FX.A("revealBalls", $("#genOut")); FX.sound("reveal"); } else FX.sound("error");
+    $("#gSaveAll").disabled = $("#gCopy").disabled = !g.picks.length;
+    genBusy = false; $("#gRun").disabled = false;
   }
   $("#gRun").onclick = runGen;
   $("#gSaveAll").onclick = () => { if (lastGen.length) addRecord({ kind: "생성", drw: last.drw + 1, games: lastGen.map(p => p.nums) }); };
@@ -839,7 +868,7 @@
     const ex = hist.find(r => sigOf(r) === sigOf(rec)), t = nowStr();
     if (ex) { ex.last = t; if (rec.types && !ex.types) ex.types = rec.types; saveHist(); renderBox(); if (!quiet) toast("이미 저장된 기록이에요 (확인 시각만 바꿨어요)"); return "dup"; }
     hist.push(Object.assign({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: t, last: t, memo: "" }, rec)); saveHist(); renderBox();
-    if (!quiet) toast(`${rec.drw}회 기록을 저장함에 넣었어요`);
+    if (!quiet) { toast(`${rec.drw}회 기록을 저장함에 넣었어요`); FX.sound("save"); }
     return "new";
   };
   const PRIZE45 = { 4: 50000, 5: 5000 };
@@ -898,13 +927,17 @@
     const drw = +$("#cRound").value, d = byDrw[drw];
     $("#cOut").innerHTML = chosen.length < 6 ? `<div class="muted">${chosen.length}/6개 선택됨</div>` :
       `<div class="pickrow"><div>${ballsHit(chosen, drw)}</div>${resultHtml(chosen, drw)}</div>` + (d ? `<div class="muted" style="margin-top:6px">${drw}회 당첨번호 ${d.nums.join(", ")} + 보너스 ${d.bonus}. 이 번호가 과거 1~${last.drw}회에서 받은 최고 등수: ${(() => { let best = 0, at = 0; draws.forEach(x => { const r = rankOf(chosen, x); if (r && (!best || r < best)) { best = r; at = x.drw; } }); return best ? best + "등 (" + at + "회)" : "5등 이상 없음"; })()}</div>` : "");
+    /* 6개를 다 고른 순간에만 결과 효과 (입력할 때마다 울리지 않게) */
+    const ck = chosen.length === 6 && d ? drw + ":" + chosen.join(",") : "";
+    if (ck && ck !== renderCheck.last && renderCheck.ready) { const rk = rankOf(chosen, d); if (rk) { FX.sound("win", { rank: rk }); FX.A("confetti", { rank: rk, sound: false }); FX.vibrate(rk <= 3 ? [60, 40, 120] : 60); } else FX.sound("lose"); FX.A("revealBalls", $("#cOut")); }
+    renderCheck.last = ck;
   };
   $("#pad").innerHTML = Array.from({ length: 45 }, (_, i) => `<button class="num" data-n="${i + 1}" aria-label="${i + 1}번">${i + 1}</button>`).join("");
   $("#pad").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const n = +b.dataset.n; const cur = [...new Set(parseList($("#cNums").value))]; const next = cur.includes(n) ? cur.filter(x => x !== n) : cur.length < 6 ? cur.concat(n) : cur; $("#cNums").value = next.sort((a, b) => a - b).join(", "); renderCheck(); };
   $("#cNums").oninput = renderCheck; $("#cRound").onchange = renderCheck;
   $("#cSave").onclick = () => addRecord({ kind: "직접", drw: +$("#cRound").value, games: [chosen] });
   $("#cClear").onclick = () => { $("#cNums").value = ""; renderCheck(); };
-  renderCheck();
+  renderCheck(); renderCheck.ready = true;
 
   /* 복권 용지 QR: 주소의 v= 뒤가 [회차 4자리] + (영문 1자 + 번호 12자리) × 게임 수 */
   const parseTicket = (text) => {
@@ -929,10 +962,15 @@
   const showTickets = (raws) => {
     const seen = new Set(); qrTickets = [];
     raws.forEach(r => { const tk = parseTicket(r); if (tk && !seen.has(tk.drw + ":" + tk.games.join("|"))) { seen.add(tk.drw + ":" + tk.games.join("|")); qrTickets.push(tk); } });
-    if (!qrTickets.length) { $("#qrOut").innerHTML = `<div class="ticket"><b class="ng">로또 번호를 찾지 못했어요.</b><div class="muted" style="margin-top:4px">읽은 내용: ${esc(raws.map(r => String(r).slice(0, 80)).join(" / ") || "(없음)")}<br>로또 6/45 용지의 QR이 맞는지 확인하고, 더 가까이에서 흔들림 없이 다시 찍어 주세요.</div></div>`; return; }
+    if (!qrTickets.length) { FX.sound("error"); $("#qrOut").innerHTML = `<div class="ticket"><b class="ng">로또 번호를 찾지 못했어요.</b><div class="muted" style="margin-top:4px">읽은 내용: ${esc(raws.map(r => String(r).slice(0, 80)).join(" / ") || "(없음)")}<br>로또 6/45 용지의 QR이 맞는지 확인하고, 더 가까이에서 흔들림 없이 다시 찍어 주세요.</div></div>`; return; }
     qrTickets.forEach(tk => { tk.saved = addRecord({ kind: "QR", drw: tk.drw, games: tk.games, types: tk.types }, true); });
     const many = qrTickets.length > 1, nNew = qrTickets.filter(t => t.saved === "new").length;
     $("#qrOut").innerHTML = (many ? `<div class="pickrow" style="margin-top:10px"><b>사진에서 용지 ${qrTickets.length}장을 찾았어요</b>${nNew ? `<span class="muted">새 용지 ${nNew}장을 저장함에 넣었어요</span>` : ""}</div>` : "") + qrTickets.map((tk, i) => ticketHtml(tk, i, many)).join("");
+    /* 결과 효과: 추첨이 끝난 용지 중 가장 좋은 등수 → 축하(꽃가루+팡파르) 또는 짧은 낙첨음 */
+    const ranks = qrTickets.flatMap(tk => byDrw[tk.drw] ? tk.games.map(g => rankOf(g, byDrw[tk.drw])) : []), best = ranks.filter(Boolean).sort((a, b) => a - b)[0];
+    FX.A("revealBalls", $("#qrOut"));
+    if (best) setTimeout(() => { FX.sound("win", { rank: best }); FX.A("confetti", { rank: best, sound: false }); FX.vibrate(best <= 3 ? [60, 40, 120] : 60); }, 450);
+    else if (ranks.length) setTimeout(() => FX.sound("lose"), 450); else FX.sound("reveal");
   };
   const showTicket = (raw) => showTickets([raw]);
   $("#qrOut").onclick = (e) => { const b = e.target.closest("[data-gohist]"); if (!b) return; e.preventDefault(); $("#histCard").scrollIntoView({ behavior: "smooth", block: "start" }); };
@@ -949,6 +987,7 @@
     const W = img.width, H = img.height, found = [];
     const add = (t) => { if (t && !found.includes(t)) { found.push(t); progress(found.filter(x => parseTicket(x)).length); } };
     if ("BarcodeDetector" in window) { try { (await new BarcodeDetector({ formats: ["qr_code"] }).detect(img)).forEach(r => add(r.rawValue)); } catch (e) {} if (found.some(t => parseTicket(t))) return found; }
+    if (!found.some(t => parseTicket(t))) { try { const zx = await loadZX(); if (zx) (await zx.detect(img)).forEach(r => add(r.rawValue)); } catch (e) {} if (found.some(t => parseTicket(t))) return found; }
     const jsQR = await loadJsQR(), cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
     const scan = async (x, y, w, h, maxSide, kMax, maxN, inv) => {
       const k = Math.min(kMax, maxSide / Math.max(w, h)), cw = Math.round(w * k), ch = Math.round(h * k);
@@ -1006,57 +1045,87 @@
     } catch (err) { $("#qrOut").innerHTML = `<div class="ticket"><b class="ng">${esc(err.message || err)}</b></div>`; }
   };
   $("#qrCam").onchange = onPhoto; $("#qrPic").onchange = onPhoto;
-  /* 실시간 QR 스캔: 카메라 화면을 띄우고 QR이 보이면 셔터 없이 바로 읽음. 카메라를 못 쓰면(권한 거부·미지원) 기존 사진 찍기로 */
-  const live = { stream: null, timer: 0, busy: false, det: null, cv: null };
+  /* 실시간 QR 스캔: 카메라 화면을 띄우고 QR이 보이면 셔터 없이 바로 읽음.
+     인식 엔진 순서: ① 휴대폰 내장(BarcodeDetector, 안드로이드 크롬) ② ZXing(WebAssembly, 아이폰 포함 — 작은 QR·흐린 화면에 강함) ③ jsQR(예비)
+     카메라를 못 쓰면(권한 거부·미지원·claude.ai 안) 안내 후 사진 찍기로 */
+  let zxP = null;
+  const loadZX = () => zxP ||= import("https://cdn.jsdelivr.net/npm/barcode-detector@3.2.6/ponyfill/+esm").then(m => new m.BarcodeDetector({ formats: ["qr_code"] })).catch(() => { zxP = null; return null; });
+  const live = { stream: null, timer: 0, det: null, cv: null, t0: 0, n: 0, hint: 0 };
   const liveStop = () => {
     clearTimeout(live.timer); live.timer = 0;
     if (live.stream) live.stream.getTracks().forEach(t => t.stop()); live.stream = null;
+    if (live.fx) { try { live.fx.stop(); } catch (e) {} live.fx = null; }
     $("#qrVideo").srcObject = null; $("#qrLive").classList.remove("on"); $("#qrFrame").classList.remove("hit"); document.body.style.overflow = "";
+  };
+  const liveDecode = async (v) => {
+    const vw = v.videoWidth, vh = v.videoHeight;
+    /* 짝수 번째는 화면 전체, 홀수 번째는 가운데(네모 부근)만 잘라 확대 — 멀리서 작게 보이는 QR도 잡도록 */
+    const center = live.n++ % 2 === 1, s = center ? Math.min(vw, vh) * 0.62 : 0;
+    const cv = live.cv ||= document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+    if (center) { const out = Math.min(1100, Math.round(s * 1.6)); cv.width = out; cv.height = out; cx.imageSmoothingEnabled = true; cx.drawImage(v, (vw - s) / 2, (vh - s) / 2, s, s, 0, 0, out, out); }
+    else { const k = Math.min(1, 1920 / Math.max(vw, vh)); cv.width = Math.round(vw * k); cv.height = Math.round(vh * k); cx.drawImage(v, 0, 0, cv.width, cv.height); }
+    if (live.det) { const r = await live.det.detect(cv); const hit = r.find(x => parseTicket(x.rawValue)) || r[0]; return hit ? hit.rawValue : null; }
+    const jsQR = await loadJsQR(), c = jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height, { inversionAttempts: "dontInvert" });
+    return c && c.data ? c.data : null;
   };
   const liveTick = async () => {
     const v = $("#qrVideo");
     if (!live.stream) return;
     if (v.readyState >= 2 && v.videoWidth) {
       let text = null;
-      try {
-        if (live.det) { const r = await live.det.detect(v); const hit = r.find(x => parseTicket(x.rawValue)) || r[0]; if (hit) text = hit.rawValue; }
-        else {
-          const jsQR = await loadJsQR(), vw = v.videoWidth, vh = v.videoHeight, s = Math.min(vw, vh) * 0.8, out = Math.min(720, Math.round(s));
-          const cv = live.cv ||= document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
-          cv.width = out; cv.height = out; cx.drawImage(v, (vw - s) / 2, (vh - s) / 2, s, s, 0, 0, out, out);
-          const c = jsQR(cx.getImageData(0, 0, out, out).data, out, out, { inversionAttempts: "dontInvert" }); if (c && c.data) text = c.data;
-        }
-      } catch (e) {}
+      try { text = await liveDecode(v); } catch (e) {}
+      if (!live.stream) return;
       if (text) {
         if (parseTicket(text)) {
-          $("#qrFrame").classList.add("hit"); try { navigator.vibrate && navigator.vibrate(80); } catch (e) {}
+          $("#qrFrame").classList.add("hit"); if (live.fx && live.fx.hit) try { live.fx.hit(); } catch (e) {}
+          FX.sound("scan"); FX.vibrate(80);
+          await new Promise(r => setTimeout(r, 220));
           liveStop(); $("#qrText").value = text; qrURL = ""; $("#qrPhoto").innerHTML = ""; showTicket(text);
           $("#qrOut").insertAdjacentHTML("beforeend", `<div class="pickrow" style="margin-top:8px"><button class="btn" type="button" id="qrAgain">다른 용지 찍기</button></div>`);
           $("#qrAgain").onclick = liveStart; $("#qrOut").scrollIntoView({ behavior: "smooth", block: "start" });
           return;
         }
         $("#qrLiveMsg").textContent = "로또 6/45 용지의 QR이 아니에요. 용지 오른쪽 QR을 맞춰 주세요";
+      } else if (!live.hint && performance.now() - live.t0 > 5000) {
+        live.hint = 1; $("#qrLiveMsg").innerHTML = "너무 가까우면 초점이 안 맞아요.<br>휴대폰을 15~20cm 떨어뜨려 QR을 네모 안에 넣어 주세요";
       }
     }
-    live.timer = setTimeout(liveTick, live.det ? 120 : 200);
+    live.timer = setTimeout(liveTick, 90);
   };
   const liveStart = async () => {
-    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { $("#qrCam").click(); return; }
+    FX.unlock();
+    const noCam = (why) => {
+      $("#qrOut").innerHTML = `<div class="ticket"><b class="ng">카메라 화면을 열지 못했어요.</b><div class="muted" style="margin-top:4px">${why} 대신 사진으로 찍어서 확인할 수 있어요.</div><div class="pickrow" style="margin-top:8px"><button class="btn" type="button" id="qrSnap2">📷 사진으로 찍기</button></div></div>`;
+      $("#qrSnap2").onclick = () => $("#qrCam").click(); FX.sound("error");
+    };
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { noCam(/claude\.ai/.test(location.hostname + document.referrer) || window.top !== window ? "이 화면(claude.ai 안)에서는 카메라를 바로 쓸 수 없어요. github.io 주소(https://bgm5082-byte.github.io/lotto_kyungmin/)로 열면 갖다 대기만 해도 읽혀요." : "이 브라우저는 카메라 화면을 지원하지 않아요."); return; }
     $("#qrLiveMsg").textContent = "카메라를 켜는 중…"; $("#qrLive").classList.add("on"); document.body.style.overflow = "hidden";
+    const detP = (async () => {
+      if ("BarcodeDetector" in window) { try { const f = await BarcodeDetector.getSupportedFormats(); if (f.includes("qr_code")) return new BarcodeDetector({ formats: ["qr_code"] }); } catch (e) {} }
+      return await loadZX();
+    })();
     try {
-      live.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      live.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
     } catch (e) {
       liveStop();
-      $("#qrOut").innerHTML = `<div class="ticket"><b class="ng">카메라를 켜지 못했어요.</b><div class="muted" style="margin-top:4px">${e && e.name === "NotAllowedError" ? "카메라 권한을 허용해 주세요 (브라우저 주소창 왼쪽 자물쇠 → 카메라 허용). " : ""}대신 사진으로 찍어서 확인할 수 있어요.</div><div class="pickrow" style="margin-top:8px"><button class="btn" type="button" id="qrSnap2">📷 사진으로 찍기</button></div></div>`;
-      $("#qrSnap2").onclick = () => $("#qrCam").click();
+      noCam(e && e.name === "NotAllowedError" ? "카메라 권한이 꺼져 있어요. 브라우저 설정(주소창 왼쪽 자물쇠 또는 aA 메뉴)에서 카메라를 허용해 주세요." : window.top !== window ? "이 화면(claude.ai 안)에서는 카메라를 바로 쓸 수 없어요. github.io 주소(https://bgm5082-byte.github.io/lotto_kyungmin/)로 열면 갖다 대기만 해도 읽혀요." : "카메라를 켤 수 없어요(" + esc(e && e.name || "오류") + ").");
       return;
     }
     const track = live.stream.getVideoTracks()[0];
-    try { const cap = track.getCapabilities ? track.getCapabilities() : {}; if (cap.focusMode && cap.focusMode.includes("continuous")) await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); $("#qrTorch").hidden = !cap.torch; } catch (e) { $("#qrTorch").hidden = true; }
-    live.torch = false;
-    if (!live.det && "BarcodeDetector" in window) { try { const f = await BarcodeDetector.getSupportedFormats(); if (f.includes("qr_code")) live.det = new BarcodeDetector({ formats: ["qr_code"] }); } catch (e) {} }
+    try {
+      const cap = track.getCapabilities ? track.getCapabilities() : {}, adv = {};
+      if (cap.focusMode && cap.focusMode.includes("continuous")) adv.focusMode = "continuous";
+      if (cap.zoom && cap.zoom.max >= 1.8) adv.zoom = Math.min(2, cap.zoom.max); /* 살짝 확대 → 멀리 대도 QR이 커 보여서 초점이 잘 맞음 */
+      if (Object.keys(adv).length) await track.applyConstraints({ advanced: [adv] });
+      $("#qrTorch").hidden = !cap.torch;
+    } catch (e) { $("#qrTorch").hidden = true; }
+    live.torch = false; live.n = 0; live.hint = 0; live.t0 = performance.now();
     const v = $("#qrVideo"); v.srcObject = live.stream; try { await v.play(); } catch (e) {}
+    $("#qrLiveMsg").textContent = "인식 준비 중…";
+    live.det = await detP;
+    if (!live.stream) return;
     $("#qrLiveMsg").textContent = "용지의 QR코드를 네모 안에 맞춰 주세요";
+    live.fx = FX.scanFx($("#qrFrame"));
     liveTick();
   };
   $("#qrLiveBtn").onclick = liveStart;
@@ -1225,6 +1294,23 @@
     <p class="muted">v1 오류 수정: v1에서는 5등 기대값을 8.8회, 4등을 0.48회로 잘못 계산했어요. 그래서 "기대보다 조금 높다"고 설명했는데, 맞는 값으로 다시 보면 v1 결과(5등 11~12회)는 무작위와 같은 수준이었어요.</p>
     <div class="note"><b>정직한 결론</b><br>어떤 기간을 봐도, 어떤 방식으로 번호 점수를 매겨도 <b>맞힐 확률은 무작위와 차이가 없어요</b>(배율 ≈ 1.0). 로또는 매 회차가 독립된 추첨이라 모든 조합의 1등 확률이 똑같이 <b>1/8,145,060</b>이에요.<br>
     데이터로 실제 효과가 확인된 것은 딱 하나, <b>"당첨됐을 때 나눠 가질 사람의 수"</b>예요. 그래서 통합판의 v2 쪽은 과거 1등처럼 생긴 조합 중에서, 공식 당첨자 수로 확인한 비인기 조합을, 서로 겹치지 않게 골라요. v1 쪽은 1번째 분석기 방식을 그대로 보여주는 비교용이에요. 재미로, 부담 없는 금액으로 즐겨 주세요.</div>`;
+
+  /* ---------- 효과음·애니메이션 연결 ---------- */
+  const syncSnd = () => { const off = !!(window.LottoSound && LottoSound.muted); $("#sndBtn").classList.toggle("off", off); $("#sndBtn").setAttribute("aria-pressed", off ? "true" : "false"); $("#sndBtn .sndico").textContent = off ? "🔇" : "🔊"; $("#sndTxt").textContent = off ? "소리 끔" : "소리"; };
+  if (!window.LottoSound || !LottoSound.supported) $("#sndBtn").hidden = true;
+  $("#sndBtn").onclick = () => { if (!window.LottoSound) return; const off = LottoSound.toggleMute(); syncSnd(); if (!off) FX.sound("toggle"); toast(off ? "효과음을 껐어요" : "효과음을 켰어요"); };
+  syncSnd();
+  FX.A("pressFx");
+  $("#tabs").addEventListener("click", (e) => { if (e.target.closest("button")) FX.sound("tap"); });
+  $("#menuBtn").addEventListener("click", () => FX.sound("tap"));
+  const revealed = {};
+  document.addEventListener("tabshown", (e) => {
+    const s = e.detail, sec = $("#s-" + s); if (sec && !$("#qrLive").classList.contains("on")) FX.A("tabSwitch", sec);
+    if (s === "pick" && !revealed.pick) { revealed.pick = 1; FX.A("revealBalls", $("#fixedPicks")); }
+    if (s === "mine" && !revealed.mine) { revealed.mine = 1; setTimeout(() => loadZX(), 300); } /* QR 인식 엔진 미리 받기 */
+  });
+  if ($("#s-pick").classList.contains("on") && !revealed.pick) { revealed.pick = 1; FX.A("revealBalls", $("#fixedPicks")); }
+  if ($("#s-mine").classList.contains("on")) setTimeout(() => loadZX(), 300);
 })();
 </script>
 </body>

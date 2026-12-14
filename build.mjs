@@ -114,7 +114,14 @@ try {
 } catch (e) { console.log("판매점 데이터 없음:", e.message); }
 data.shops = shopInfo;
 const tpl = await fs.readFile(BASE + "template.tpl", "utf8");
-const html = tpl.replace("/*__DATA__*/", () => "window.LOTTO_DATA = " + JSON.stringify(data) + ";").replace("/*__ENGINE__*/", () => engineSrc);
+/* 효과음·애니메이션(fx/)과 아이콘(icons/) — 없으면 빈칸으로 (앱은 그대로 동작) */
+const rd = async (p) => { try { return await fs.readFile(BASE + p, "utf8"); } catch (e) { return ""; } };
+const fxCss = await rd("fx/anim.css"), fxJs = (await rd("fx/sound.js")) + "\n;\n" + (await rd("fx/anim.js"));
+const html = tpl.replace("/*__DATA__*/", () => "window.LOTTO_DATA = " + JSON.stringify(data) + ";").replace("/*__ENGINE__*/", () => engineSrc)
+  .replace("/*__FXCSS__*/", () => fxCss).replace("/*__FXJS__*/", () => fxJs);
+for (const f of ["icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"]) { try { await fs.copyFile(BASE + "icons/" + f, BASE + "app/" + f); } catch (e) {} }
+await fs.writeFile(BASE + "app/manifest.webmanifest", JSON.stringify({ name: "민이의 로또 분석기", short_name: "로또분석", start_url: "./", scope: "./", display: "standalone", background_color: "#141a28", theme_color: "#1d2433", lang: "ko",
+  icons: [{ src: "icon-192.png", sizes: "192x192", type: "image/png" }, { src: "icon-512.png", sizes: "512x512", type: "image/png" }, { src: "icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }] }), "utf8");
 await fs.writeFile(BASE + "app/index.html", html, "utf8");
 await fs.writeFile(BASE + `추천번호_${round}회_통합${GAMES}게임.txt`, [`${round}회 추천 조합 통합판 ${GAMES}게임 (v1 방식 ${g.pools ? Math.ceil(GAMES / 2) : 0} + v2 방식 ${GAMES - Math.ceil(GAMES / 2)}, 동행복권 공식 ${draws[draws.length - 1].drw}회까지 데이터, 시드 ${round})`, ""].concat(g.picks.map((p, i) => `${String(i + 1).padStart(2, " ")}. [${p.src}] ${p.nums.map(n => String(n).padStart(2, " ")).join("  ")}   (합 ${p.f.sum}, 홀짝 ${p.f.odd}:${6 - p.f.odd}, 저고 ${p.f.low}:${6 - p.f.low}, AC ${p.f.ac}, 예상 인기지수 x${p.pop.toFixed(3)})`)).join("\r\n"), "utf8");
 console.log("완료:", round + "회", JSON.stringify(g.picks.map(p => [p.nums.join(","), +p.pop.toFixed(3), p.f.sum])), "\n인기CV", JSON.stringify(popCV), "무작위분위", randPop.map(x => x.toFixed(3)).join("/"), "\n백테스트", JSON.stringify(gen), "생성기 평균인기", (genPop / genN).toFixed(3), "lift", lift.lift.toFixed(3), "\n대조", JSON.stringify(statCheck), "v1차이 날짜", JSON.stringify(v1diff && v1diff.date), "\n방식별 백테스트", JSON.stringify(genBy));

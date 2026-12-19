@@ -225,6 +225,7 @@
   }
   function generate(draws, opts) {
     const o = Object.assign({ games: 10, mode: "mix" }, opts || {});
+    if (o.mode === "v3") return generateV3(draws, o);
     if (o.mode !== "mix") return generateCore(draws, o);
     const nA = Math.ceil(o.games / 2), nB = o.games - nA;
     /* ratioMix: 전체(v1+v2) 칸별 개수를 먼저 정하고, v1 이 쓴 만큼 빼고 남은 칸을 v2 가 채움 */
@@ -241,6 +242,52 @@
     // spread: v2 가 v1 이 고른 게임까지 보고 겹침(maxOverlap)·번호 사용 한도(maxUse)를 지킴. 안 주면 예전처럼 절반씩 따로
     const b = generateCore(draws, Object.assign({}, o, o.spread ? { prior: (o.prior || []).concat(a.picks) } : {}, { mode: "v2", games: nB + (nA - a.picks.length), avoid: a.picks.map(p => p.nums.join(",")) }, qB ? { ratioQuota: qB } : {}));
     return { picks: a.picks.concat(b.picks), poolSize: a.poolSize + b.poolSize, pools: [a.poolSize, b.poolSize], score: b.score };
+  }
+  /* ---------- v3: 게임 묶음 전체를 한꺼번에 최적화 (2026-12-20) ----------
+     1등 확률은 어떤 조합이든 게임당 1/8,145,060 로 같음. 번호 선택으로 바꿀 수 있는 것은
+       (가) 묶음 중 한 게임이라도 당첨될 확률 — 두 게임이 '동시에' 3개 이상 맞는 추첨 결과(JOINT)가 적을수록 커짐
+       (나) 당첨됐을 때 나눠 가질 사람 수 — 인기지수
+     v2 로 시작 묶음을 뽑고, 번호 하나를 바꾸거나 두 게임의 번호를 맞바꾸면서(담금질) (가)를 먼저, (나)를 다음으로 줄임.
+     패턴 필터·홀짝저고 칸·고정수·제외수 등 모든 조건은 바꿀 때마다 검사해서 그대로 지킴 */
+  const JOINT = (() => { /* 겹치는 번호가 v개인 두 게임이 동시에 3개 이상 맞는 추첨 결과 수 */
+    const C = (n, k) => { if (k < 0 || k > n) return 0; let r = 1; for (let i = 0; i < k; i++) r = r * (n - i) / (i + 1); return r; }, J = [];
+    for (let v = 0; v <= 6; v++) { let s = 0; for (let c = 0; c <= v; c++) for (let a = 0; a <= 6 - v; a++) for (let b = 0; b <= 6 - v; b++) { const r = 6 - a - b - c; if (r >= 0 && a + c >= 3 && b + c >= 3) s += C(v, c) * C(6 - v, a) * C(6 - v, b) * C(33 + v, r); } J[v] = s + (v > 1 ? 20000 * (v - 1) : 0); }
+    return J; })();
+  const overlap = (a, b) => { let k = 0; for (let i = 0, j = 0; i < 6 && j < 6;) { if (a[i] === b[j]) { k++; i++; j++; } else if (a[i] < b[j]) i++; else j++; } return k; };
+  function generateV3(draws, o) {
+    const base = generateCore(draws, Object.assign({}, o, { mode: "v2" })), G = base.picks.map(p => ({ nums: p.nums, f: p.f, pop: p.pop, pen: p.pen, src: "v3" })), n = G.length;
+    if (n > 1) {
+      const R = rng((o.seed ^ 0x5bd1e995) >>> 0); for (let i = 0; i < 20; i++) R();
+      const lam = 200 * (o.wPop != null ? o.wPop : 15), fixed = new Set(o.fixed || []), IT = o.iters || 60000;
+      const lp = (p) => Math.max(Math.log(0.9), Math.log(p.pop)) + p.pen / 15; /* 0.9 아래로는 더 낮춰도 이득으로 안 침: 매번 같은 조합으로 몰리지 않게 */
+      const cell = (p) => p.f.odd + "|" + p.f.low, keepCell = !!o.ratioMix;
+      const make = (nums) => { const f = base.check(nums); return f && { nums, f, pop: popIndex(nums), pen: popularityPenalty(nums), src: "v3" }; };
+      const swap = (nums, out, inn) => nums.filter(x => x !== out).concat(inn).sort((x, y) => x - y);
+      const pair = (nums, i, j) => { let s = 0; for (let k = 0; k < n; k++) if (k !== i && k !== j) s += JOINT[overlap(nums, G[k].nums)]; return s; };
+      const cool = Math.exp(Math.log(60 / 4000) / IT); let T = 4000;
+      for (let t = 0; t < IT; t++) {
+        T *= cool;
+        const i = Math.floor(R() * n), A = G[i], a = A.nums[Math.floor(R() * 6)]; if (fixed.has(a)) continue;
+        const lim = -T * Math.log(R() || 1e-12); /* 나빠져도 이만큼까지는 허용 */
+        if (R() < 0.5) {
+          const b = 1 + Math.floor(R() * N); if (A.nums.includes(b)) continue;
+          const na = swap(A.nums, a, b), d = pair(na, i, -1) - pair(A.nums, i, -1); if (d > lim + lam) continue;
+          const p = make(na); if (!p || (keepCell && cell(p) !== cell(A))) continue;
+          if (d + lam * (lp(p) - lp(A)) <= lim) G[i] = p;
+        } else {
+          const j = Math.floor(R() * n), Bg = G[j], b = Bg.nums[Math.floor(R() * 6)]; if (j === i || fixed.has(b) || A.nums.includes(b) || Bg.nums.includes(a)) continue;
+          const na = swap(A.nums, a, b), nb = swap(Bg.nums, b, a);
+          const d = pair(na, i, j) + pair(nb, j, i) + JOINT[overlap(na, nb)] - pair(A.nums, i, j) - pair(Bg.nums, j, i) - JOINT[overlap(A.nums, Bg.nums)]; if (d > lim + lam) continue;
+          const p = make(na), q = p && make(nb); if (!q) continue;
+          if (keepCell && !((cell(p) === cell(A) && cell(q) === cell(Bg)) || (cell(p) === cell(Bg) && cell(q) === cell(A)))) continue;
+          if (d + lam * (lp(p) + lp(q) - lp(A) - lp(Bg)) <= lim) { G[i] = p; G[j] = q; }
+        }
+      }
+    }
+    /* 순서: 앞에서부터 몇 게임만 사도 서로 가장 덜 겹치도록 */
+    const left = G.slice().sort((x, y) => x.pop - y.pop), out = [];
+    while (left.length) { let bi = 0, bs = Infinity; left.forEach((p, i) => { const s = out.reduce((x, q) => x + JOINT[overlap(p.nums, q.nums)], 0); if (s < bs) { bs = s; bi = i; } }); out.push(left.splice(bi, 1)[0]); }
+    return { picks: out, filter: base.filter, poolSize: base.poolSize, pools: [base.poolSize], score: base.score };
   }
   function generateCore(draws, opts) {
     const V1 = (opts && opts.mode) === "v1";
@@ -342,7 +389,9 @@
         if (picks.length >= o.games) break;
       }
     }
-    return { picks, filter: F, poolSize: pool.length, score };
+    /* check: 조합 하나가 이 설정의 모든 조건(필터·번호대·고정수·제외수·지난 1등)을 지키면 특징값, 아니면 null (v3 가 씀) */
+    const check = (nums) => { if (nums.some(x => ex.has(x)) || o.fixed.some(x => !ex.has(x) && !nums.includes(x)) || (dec && !decOk(nums, dec)) || pastSet.has(nums.join(","))) return null; const f = features(nums, prev); return passFilter(f, F) ? f : null; };
+    return { picks, filter: F, poolSize: pool.length, score, check };
   }
 
   /* ---------- 백테스트: 과거 회차에서 모델 상위 번호가 실제로 맞았나 ---------- */
@@ -372,5 +421,5 @@
     return { winnerPass: passW / cntW, randomPass: passR / samples, lift: (passW / cntW) / (passR / samples) };
   }
 
-  root.LottoEngine = { ratioQuota, N, K, LOW_MAX, WINDOWS, rng, features, validate, carryNeighbor7, numberStats, patternDist, numberScores, buildFilter, passFilter, popularityPenalty, generate, generateCore, popularityPenaltyV1, setPopModel, popIndex, backtestNumbers, filterLift, maxRun, acValue, endingPattern, DEC, decCounts, decOk, slipFeat };
+  root.LottoEngine = { ratioQuota, N, K, LOW_MAX, WINDOWS, rng, features, validate, carryNeighbor7, numberStats, patternDist, numberScores, buildFilter, passFilter, popularityPenalty, generate, generateCore, generateV3, popularityPenaltyV1, setPopModel, popIndex, backtestNumbers, filterLift, maxRun, acValue, endingPattern, DEC, decCounts, decOk, slipFeat };
 })(typeof globalThis !== "undefined" ? globalThis : window);

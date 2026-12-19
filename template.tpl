@@ -185,7 +185,7 @@
 </head>
 <body>
 <header>
-  <h1>민이의 로또 분석기 <span style="font-size:13px;font-weight:400;color:#c5cbd8">로또 6/45 · v1 + v2 통합 · 동행복권 공식 데이터</span></h1>
+  <h1>민이의 로또 분석기 <span style="font-size:13px;font-weight:400;color:#c5cbd8">로또 6/45 · v3 추천 · 동행복권 공식 데이터</span></h1>
   <p id="hdr"></p>
   <div class="status" id="status"></div>
 </header>
@@ -230,6 +230,7 @@
 <section id="s-pick" class="on">
   <div class="card">
     <h2 id="pickTitle"></h2>
+    <div class="wsel" id="pickView" style="margin:4px 0 10px" role="group" aria-label="추천 방식 고르기"></div>
     <div class="muted" id="pickSub"></div>
     <div id="fixedPicks" style="margin-top:8px"></div>
   </div>
@@ -238,7 +239,7 @@
     <button class="btn" data-go="gen">직접 다시 뽑기 →</button>
   </div>
   <div class="card">
-    <h2>통합 구성 요약 — v1 방식 절반 + v2 방식 절반</h2>
+    <h2>방식별 비교</h2>
     <div id="v1cmp"></div>
   </div>
   <div class="card">
@@ -309,6 +310,7 @@
     <h3 class="gh" style="margin-top:0">그 밖의 설정</h3>
     <div class="controls">
       <label>분석 방식<select id="gMode">
+        <option value="v3">v3 방식 (기본 · 게임끼리 가장 덜 겹치게)</option>
         <option value="mix">통합 (v1 절반 + v2 절반)</option>
         <option value="v1">v1 방식만 (1번째 분석기)</option>
         <option value="v2">v2 방식만 (2번째 분석기)</option>
@@ -320,7 +322,7 @@
         <option value="cold">장기 미출현 위주</option>
         <option value="flat">점수 없이 패턴만</option>
       </select></label>
-      <label>인기 조합 회피 (v2 쪽에 적용)<select id="gPop">
+      <label>인기 조합 회피 (v3·v2에 적용)<select id="gPop">
         <option value="15">강하게 (추천)</option>
         <option value="7">보통</option>
         <option value="0">사용 안 함</option>
@@ -555,29 +557,34 @@
       r += `<rect x="${x + .5}" y="${y + .5}" width="${c}" height="${c}" rx="2" fill="${on ? "#e0533a" : "#fff"}" stroke="${on ? "#b8321c" : "#efc2b4"}"/>`; }
     return `<svg class="mslip" width="${7 * s}" height="${7 * s}" viewBox="0 0 ${7 * s} ${7 * s}" role="img" aria-label="로또 용지에 찍은 모양">${r}</svg>`; };
   const slipChip = (n) => { const s = E.slipFeat(n); return `<span class="chip">용지 한 줄 최대 ${s.line}개 · 붙은 일자 ${s.chain}개</span>`; };
-  const renderGames = (picks) => picks.map((p, i) => `<div class="game"><span class="tag" style="width:58px;color:${p.src === "v1" ? "#b4541a" : "#2f5bd3"}">${i + 1}. ${p.src || ""}</span><div>${p.nums.map(n => ball(n)).join("")}</div>${slipSvg(p.nums)}<div class="chips">${chipsOf(p.f, p.pop)}${slipChip(p.nums)}<button class="mini saveBtn" data-n="${p.nums.join(",")}" data-src="${p.src || ""}">저장</button></div></div>`).join("") || `<div class="muted">조건을 만족하는 조합이 없어요. 고정수나 제외수를 줄여 보세요.</div>`;
+  const SRCCOL = { v1: "#b4541a", v2: "#2f5bd3", v3: "#1c7a4a" };
+  const renderGames = (picks) => picks.map((p, i) => `<div class="game"><span class="tag" style="width:58px;color:${SRCCOL[p.src] || "#2f5bd3"}">${i + 1}. ${p.src || ""}</span><div>${p.nums.map(n => ball(n)).join("")}</div>${slipSvg(p.nums)}<div class="chips">${chipsOf(p.f, p.pop)}${slipChip(p.nums)}<button class="mini saveBtn" data-n="${p.nums.join(",")}" data-src="${p.src || ""}">저장</button></div></div>`).join("") || `<div class="muted">조건을 만족하는 조합이 없어요. 고정수나 제외수를 줄여 보세요.</div>`;
   const P = D.picks;
-  $("#pickTitle").textContent = `${P.round}회 추천 조합 — 통합 ${P.picks.length}게임 (v1 방식 ${P.picks.filter(p => p.src === "v1").length} + v2 방식 ${P.picks.filter(p => p.src === "v2").length})`;
-  $("#pickSub").textContent = `동행복권 공식 ${last.drw}회까지의 데이터를 썼어요. 1~${Math.ceil(P.games / 2)}번은 1번째 분석기(v1) 방식으로 후보 25만 개 중 필터를 통과한 ${P.pools[0].toLocaleString()}개에서 골랐어요. ${Math.ceil(P.games / 2) + 1}~${P.games}번은 2번째 분석기(v2) 방식으로 후보 30만 개 중 ${P.pools[1].toLocaleString()}개에서 골랐어요. 두 방식을 합쳐서 게임끼리 겹치는 번호를 ${P.ovMax}개 이하로 줄였어요. 시드값(${P.seed})이 고정되어 있어서 언제 다시 돌려도 같은 결과가 나와요.`;
-  $("#fixedPicks").innerHTML = renderGames(P.picks);
+  const VIEWS = { v3: P, v1: P.alt.v1, v2: P.alt.v2 }, pct = (x, k) => (x * 100).toFixed(k);
+  const showPicks = (v) => {
+    const S = VIEWS[v];
+    $("#pickView").innerHTML = [["v3", "v3 추천"], ["v1", "v1 (선택)"], ["v2", "v2 (선택)"]].map(([k, l]) => `<button data-v="${k}" class="${k === v ? "on" : ""}" aria-pressed="${k === v}">${l}</button>`).join("");
+    $("#pickTitle").textContent = `${P.round}회 ${v === "v3" ? "추천 조합" : v + " 방식 참고 조합"} ${S.picks.length}게임`;
+    $("#pickSub").innerHTML = `<b style="color:var(--ink)">한 게임이라도 5등 이상 ${pct(S.any.p5, 1)}% · 4등 이상 ${pct(S.any.p4, 2)}%</b> (아무렇게나 ${P.games}게임을 사면 평균 ${pct(P.rand.p5, 1)}% · ${pct(P.rand.p4, 2)}%)<br>` + (v === "v3" ? `${last.drw}회까지의 공식 데이터로 만들었어요. ${S.nUsed}개 번호를 쓰고, 두 게임끼리는 ${S.ovMax}개까지만 겹쳐요. 일부만 산다면 1번부터 차례로 고르세요. 앞 게임끼리 가장 덜 겹쳐요.` : `예전 ${v} 방식으로 뽑은 참고용이에요. 성적표에는 v3 추천만 기록돼요.`);
+    $("#fixedPicks").innerHTML = renderGames(S.picks);
+  };
+  $("#pickView").onclick = (e) => { const b = e.target.closest("button"); if (b) showPicks(b.dataset.v); };
+  showPicks("v3");
   E.setPopModel(D.pop.model);
   const avg1 = draws.slice(-52).reduce((a, d) => a + d.w[0], 0) / 52;
   const F = E.buildFilter(draws);
   $("#criteria").innerHTML = [
-    `<b>v1 방식 (1~${Math.ceil(P.games / 2)}번)</b> — 번호 점수(단기 0.5 · 장기 0.3 · 미출현 0.5, 샘플링 강도 0.55)와 패턴 가능도를 중심으로 골라요. 총합 상한은 90% 분위예요. 인기 조합은 규칙으로 감점해요(31 이하만, 월 번호 4개 이상, 등차수열, 같은 배수, 용지 줄 몰림). 2026-12-20부터는 v2와 같은 인기도 모델도 함께 써요.`,
-    `<b>v2 방식 (${Math.ceil(P.games / 2) + 1}~${P.games}번)</b> — 아래 ①~⑤ 기준으로 골라요. 공식 당첨자 수로 학습한 인기도 모델의 비중이 가장 커요. v1이 고른 게임과도 겹치지 않게 골라요.`,
-    `<b>① 패턴 필터 (필수)</b> — 과거 1등 ${draws.length}회 분포의 주류 구간만 남겨요. 총합 ${F.sumMin}~${F.sumMax}, 홀짝·저고 2:4~4:2, AC 7 이상, 연번은 2연번까지, 동일 끝수는 2수2쌍까지, 첫수와 끝수 간극 ${F.spanMin} 이상, 이월수 ${F.carryMax}개 이하, 이웃수 ${F.neighborMax}개 이하, 한 번호대에 최대 ${F.maxZone}개, 로또 용지에서 한 직선(가로·세로·대각선)에 최대 ${F.lineMax}개. 과거 1등과 똑같은 조합, 등차수열, 같은 배수만 모인 조합은 제외해요. 추천 게임들은 홀짝과 저고 비율이 서로 다른 6가지 짝(예: 홀4:짝2·저2:고4, 홀3:짝3·저4:고2)만 쓰고, 같은 비율끼리의 짝(2:4·2:4, 3:3·3:3, 4:2·4:2)은 빼요. 6가지 짝은 전체 조합 비율대로 나눠 담아요 — 1등 확률은 비율과 상관없이 같고, 한쪽으로 몰리지 않게 하려는 거예요.`,
-    `<b>② 인기도 (가장 큰 비중)</b> — 공식 3·4등 당첨자 수를 판매량으로 나눈 값으로 번호별 선호도를 학습했어요. 예상 인기지수가 낮을수록 당첨됐을 때 나눠 가질 사람이 적어요. 데이터로 효과가 확인된 유일한 요소예요.`,
-    `<b>③ 패턴 가능도</b> — 전체 기간 분포 70%와 최근 50회 분포 30%로, 과거 1등에서 자주 나온 모양일수록 점수를 줘요.`,
-    `<b>④ 번호 점수 (낮은 비중)</b> — 5·10·15·20회(단기), 30·50·100회와 전체(장기) 출현 편차, 그리고 미출현 기간을 섞어서 매겨요. 백테스트에서 효과가 없어서 v2에서는 비중을 낮췄어요.`,
-    `<b>⑤ 분산</b> — ${P.games}게임 전체에서 두 게임이 겹치는 번호는 ${P.ovMax}개까지, 한 번호는 최대 ${P.maxUse}게임까지만 써요. 이번 ${P.games}게임 중 <b>한 게임이라도 5등 이상일 확률은 ${(P.any.p5 * 100).toFixed(1)}%</b>, 4등 이상일 확률은 ${(P.any.p4 * 100).toFixed(2)}%예요(추첨 결과 8,145,060가지를 모두 세어 계산). 아무렇게나 ${P.games}게임을 고르면 평균 38.4%와 2.75%예요. 1등 확률은 어떻게 골라도 게임당 1/8,145,060로 같아요.`,
-    `<b>⑥ 로또 용지 모양 (v1·v2 모두)</b> — 지난 1등 번호를 용지에 찍어 보면 모양은 무작위로 뽑은 것과 같아요(한 직선에 3개가 놓인 경우가 절반). 그래서 모양으로 1등을 맞힐 수는 없어요. 다만 한 직선에 4개 이상 놓인 조합은 공식 당첨자 수로 보면 더 많은 사람이 산 모양이라(3·4등 당첨자 +9%, 1등 당첨자 +14%) 빼요. 당첨됐을 때 나눠 가질 사람을 줄이려는 거예요.`,
+    `<b>v3가 하는 일</b> — 게임을 하나씩 고르지 않고 <b>${P.games}게임을 한 묶음</b>으로 놓고 맞춰요. 번호를 바꾸고 맞바꾸기를 20만 번씩, 출발점을 바꿔 ${P.starts}번 하고 그중 확률이 가장 높은 묶음을 써요.`,
+    `<b>① 당첨 확률 (가장 중요)</b> — 두 게임이 같은 추첨에서 동시에 당첨되는 경우를 줄이면, 한 게임이라도 당첨되는 추첨이 늘어요. 이번 묶음은 <b>5등 이상 ${pct(P.any.p5, 1)}%</b>, <b>4등 이상 ${pct(P.any.p4, 2)}%</b>예요(추첨 결과 8,145,060가지를 모두 세어 계산). 4등 이상은 ${P.games}게임으로 가능한 최대값이에요. 1등 확률은 어떤 번호든 게임당 1/8,145,060이라 ${P.games}게임이면 약 ${Math.round(8145060 / P.games).toLocaleString()}분의 1이에요.`,
+    `<b>② 인기도</b> — 공식 3·4등 당첨자 수를 판매량으로 나눠 번호별 선호도를 학습했어요. 확률이 같으면 남들이 덜 고르는 조합을 골라서, 당첨됐을 때 나눠 가질 사람을 줄여요.`,
+    `<b>③ 패턴 필터 (필수)</b> — 과거 1등 ${draws.length}회 분포의 주류 구간만 남겨요. 총합 ${F.sumMin}~${F.sumMax}, 홀짝·저고 2:4~4:2, AC 7 이상, 연번은 2연번까지, 동일 끝수는 2수2쌍까지, 첫수와 끝수 간극 ${F.spanMin} 이상, 이월수 ${F.carryMax}개 이하, 이웃수 ${F.neighborMax}개 이하, 한 번호대에 최대 ${F.maxZone}개, 로또 용지에서 한 직선(가로·세로·대각선)에 최대 ${F.lineMax}개. 과거 1등과 똑같은 조합, 등차수열, 같은 배수만 모인 조합은 제외해요. 추천 게임들은 홀짝과 저고 비율이 서로 다른 6가지 짝(예: 홀4:짝2·저2:고4, 홀3:짝3·저4:고2)만 쓰고, 같은 비율끼리의 짝(2:4·2:4, 3:3·3:3, 4:2·4:2)은 빼요. 6가지 짝은 전체 조합 비율대로 나눠 담아요 — 1등 확률은 비율과 상관없이 같고, 한쪽으로 몰리지 않게 하려는 거예요.`,
+    `<b>④ 로또 용지 모양</b> — 지난 1등 번호를 용지에 찍어 보면 모양은 무작위로 뽑은 것과 같아요(한 직선에 3개가 놓인 경우가 절반). 그래서 모양으로 1등을 맞힐 수는 없어요. 다만 한 직선에 4개 이상 놓인 조합은 공식 당첨자 수로 보면 더 많은 사람이 산 모양이라(3·4등 당첨자 +9%, 1등 당첨자 +14%) 빼요. 당첨됐을 때 나눠 가질 사람을 줄이려는 거예요.`,
+    `<b>일부러 뺀 것</b> — 많이 나온 수, 오래 안 나온 수, 이월수 같은 번호 점수는 최종 선택에 쓰지 않아요. 규칙 24가지를 시험했는데 다음 번호를 맞히는 규칙이 없었어요.`,
   ].map(x => `<li>${x}</li>`).join("");
-  const used = {}; P.picks.forEach(p => p.nums.forEach(n => used[n] = (used[n] || 0) + 1));
-  const avgPop = (src) => { const a = P.picks.filter(p => p.src === src); return a.reduce((x, p) => x + p.pop, 0) / (a.length || 1); };
-  $("#v1cmp").innerHTML = `<div class="scroll"><table style="max-width:760px"><thead><tr><th>#</th><th>방식</th><th>번호</th><th>예상 인기지수</th><th>v2 필터</th></tr></thead><tbody>` +
-    P.picks.map((p, i) => `<tr style="${p.src === "v2" ? "background:#f3f7ff" : ""}"><td>${i + 1}</td><td>${p.src}</td><td>${p.nums.map(n => ball(n, true)).join("")}</td><td>×${p.pop.toFixed(3)}</td><td>${p.passV2 ? "통과" : "탈락"}</td></tr>`).join("") + `</tbody></table></div>
-    <p>평균 예상 인기지수: v1 방식 <b>×${avgPop("v1").toFixed(3)}</b>, v2 방식 <b>×${avgPop("v2").toFixed(3)}</b>. ${P.games}게임에 쓰인 서로 다른 번호는 <b>${Object.keys(used).length}개</b>이고, 가장 많이 쓰인 번호는 ${Object.entries(used).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([n, c]) => n + "번(" + c + "게임)").join(", ")}이에요.</p>
+  const avgPop = (S) => S.picks.reduce((x, p) => x + p.pop, 0) / S.picks.length;
+  $("#v1cmp").innerHTML = `<div class="scroll"><table style="max-width:620px"><thead><tr><th>${P.games}게임 묶음</th><th>5등 이상<br>하나라도</th><th>4등 이상<br>하나라도</th><th>두 게임<br>최대 겹침</th><th>평균<br>인기지수</th></tr></thead><tbody>` +
+    ["v3", "v1", "v2"].map(v => { const S = VIEWS[v]; return `<tr style="${v === "v3" ? "background:#eaf6ef;font-weight:700" : ""}"><td>${v}${v === "v3" ? " (추천)" : ""}</td><td>${pct(S.any.p5, 1)}%</td><td>${pct(S.any.p4, 2)}%</td><td>${S.ovMax}개</td><td>×${avgPop(S).toFixed(3)}</td></tr>`; }).join("") + `<tr><td>아무렇게나</td><td>${pct(P.rand.p5, 1)}%</td><td>${pct(P.rand.p4, 2)}%</td><td>-</td><td>×1.00</td></tr></tbody></table></div>
+    <p>1등 확률은 네 가지 모두 똑같아요. 인기지수는 낮을수록 당첨됐을 때 나눠 가질 사람이 적어요.</p>
     <p class="muted">참고: 무작위 조합의 인기지수 분포는 하위 5% ×${D.pop.randPop[0].toFixed(3)}, 중간값 ×${D.pop.randPop[2].toFixed(3)}, 상위 5% ×${D.pop.randPop[4].toFixed(3)}이에요. 최근 52회 평균 1등 당첨자가 ${avg1.toFixed(1)}명이니까, 1등에 당첨되면 다른 당첨자는 평균 약 ${(avg1).toFixed(1)}명이에요. 인기지수 ×0.86 조합이라면 약 ${(avg1 * 0.86).toFixed(1)}명으로 줄어서, 1인당 당첨금이 약 ${(((avg1 + 1) / (avg1 * 0.86 + 1) - 1) * 100).toFixed(0)}% 늘어나는 셈이에요(대략적인 추정).</p>`;
   const parseList = (s) => (s || "").split(/[^0-9]+/).map(Number).filter(n => n >= 1 && n <= 45);
   /* ---------- 직접 다시 뽑기: ① 고정수·제외수(숫자 입력) ②~⑤ 홀짝·저고·AC·합계 ⑥ 번호대별 개수(보기에서 선택) ---------- */
@@ -838,7 +845,7 @@
   const savedG = store.get("gen", null);
   setSum(DEF.sumMin, DEF.sumMax);
   if (savedG) {
-    GKEYS.forEach(k => { if (savedG[k] != null) $("#" + k).value = savedG[k]; });
+    GKEYS.forEach(k => { if (savedG[k] != null && !(k === "gMode" && !savedG.v3)) $("#" + k).value = savedG[k]; }); /* v3 가 나오기 전에 저장한 분석 방식은 v3 로 */
     gFix = [...new Set(parseList(savedG.gFixed))].slice(0, 5).sort((a, b) => a - b);
     gEx = [...new Set(parseList(savedG.gEx))].filter(x => !gFix.includes(x)).slice(0, 30).sort((a, b) => a - b);
     ["odd", "low", "ac"].forEach(k => { if (Array.isArray(savedG[k])) { const v = [...new Set(savedG[k].map(Number).filter(v => v >= 0 && v <= (k === "ac" ? 10 : 6)))].sort((a, b) => a - b); if (v.length) G[k] = v; } });
@@ -851,7 +858,7 @@
   syncNums(); syncSels();
   document.addEventListener("tabshown", (e) => { if (e.detail === "gen") checkCond(); });
   if (location.hash === "#gen") checkCond();
-  $("#gSave").onclick = () => { addNums("fix"); addNums("ex"); const o = {}; GKEYS.forEach(k => o[k] = $("#" + k).value); const [a, b] = readSum(); Object.assign(o, { gFixed: gFix.join(","), gEx: gEx.join(","), odd: G.odd, low: G.low, ac: G.ac, sumMin: a, sumMax: b, base: $("#gBase").checked, dec: G.dec.slice(), slip: Object.assign({}, G.slip) }); toast(store.set("gen", o) ? "이 기기에 기본값으로 저장했어요" : "이 브라우저는 저장을 막고 있어요"); };
+  $("#gSave").onclick = () => { addNums("fix"); addNums("ex"); const o = {}; GKEYS.forEach(k => o[k] = $("#" + k).value); const [a, b] = readSum(); Object.assign(o, { v3: 1, gFixed: gFix.join(","), gEx: gEx.join(","), odd: G.odd, low: G.low, ac: G.ac, sumMin: a, sumMax: b, base: $("#gBase").checked, dec: G.dec.slice(), slip: Object.assign({}, G.slip) }); toast(store.set("gen", o) ? "이 기기에 기본값으로 저장했어요" : "이 브라우저는 저장을 막고 있어요"); };
   document.addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b) goTab(b.dataset.go); });
 
   /* 저장함 · 당첨 확인 */
@@ -868,17 +875,17 @@
   /* 추천 성적표: data/picks_log.json 장부. 같은 회차에 여러 판이 있으면 마지막 판이 '최종'(합계는 최종판만) */
   (() => {
     const log = D.picksLog || [], rounds = [...new Set(log.map(e => e.round))].sort((a, b) => b - a);
-    const gamesOf = (e) => [...e.v1.map(n => ({ n, src: "v1" })), ...e.v2.map(n => ({ n, src: "v2" }))];
+    const gamesOf = (e) => ["v3", "v1", "v2"].flatMap(s => (e[s] || []).map(n => ({ n, src: s })));
     const matchOf = (n, d) => n.filter(x => d.nums.includes(x)).length;
     const judge = (e) => { const d = byDrw[e.round]; return d ? gamesOf(e).map(g => ({ ...g, r: rankOf(g.n, d), m: matchOf(g.n, d) })) : null; };
     const label = (js) => { const w = [1, 2, 3, 4, 5].map(k => [k, js.filter(j => j.r === k).length]).filter(x => x[1]); return w.length ? w.map(([k, c]) => `${k}등 ${c}게임`).join(" · ") : `모두 낙첨 · 최고 ${Math.max(...js.map(j => j.m))}개 일치`; };
-    const row = (g, i, rd) => `<div class="game"><span class="tag" style="width:58px;color:${g.src === "v1" ? "#b4541a" : "#2f5bd3"}">${i + 1}. ${g.src}</span><div>${g.n.map(n => `<span class="ball sm ${ballClass(n)}${byDrw[rd] && (byDrw[rd].nums.includes(n) || (g.r === 2 && n === byDrw[rd].bonus)) ? " hit" : ""}">${n}</span>`).join("")}</div>${byDrw[rd] ? `<div class="chips"><span class="rank ${g.r ? "win" : "lose"}">${g.r ? g.r + "등 · " : ""}${g.m}개 일치${g.r === 2 ? " + 보너스" : ""}</span></div>` : ""}</div>`;
+    const row = (g, i, rd) => `<div class="game"><span class="tag" style="width:58px;color:${SRCCOL[g.src]}">${i + 1}. ${g.src}</span><div>${g.n.map(n => `<span class="ball sm ${ballClass(n)}${byDrw[rd] && (byDrw[rd].nums.includes(n) || (g.r === 2 && n === byDrw[rd].bonus)) ? " hit" : ""}">${n}</span>`).join("")}</div>${byDrw[rd] ? `<div class="chips"><span class="rank ${g.r ? "win" : "lose"}">${g.r ? g.r + "등 · " : ""}${g.m}개 일치${g.r === 2 ? " + 보너스" : ""}</span></div>` : ""}</div>`;
     const fin = rounds.map(r => log.filter(e => e.round === r).pop()), done = fin.map(judge).filter(Boolean), all = done.flat();
     const PW = (1 + 6 + 228 + 11115 + 182780) / 8145060, won = k => all.filter(j => j.r === k).length;
     const by = (s) => { const a = all.filter(j => j.src === s); return `${s} 방식 ${a.length}게임 중 ${a.filter(j => j.r).length}게임 당첨`; };
     $("#scSum").innerHTML = !all.length ? `<div class="muted">아직 추첨이 끝난 추천이 없어요.</div>` : `<div class="scroll"><table style="max-width:520px"><thead><tr><th>등수</th><th>추천 결과</th><th>무작위로 샀을 때 평균</th></tr></thead><tbody>` +
       [[1, 1], [2, 6], [3, 228], [4, 11115], [5, 182780]].map(([k, c]) => { const x = all.length * c / 8145060; return `<tr><td>${k}등</td><td>${won(k) ? `<b class="ok">${won(k)}게임</b>` : "0게임"}</td><td>${x >= 0.01 ? x.toFixed(2) + "게임" : "0.01게임 미만"}</td></tr>`; }).join("") + `</tbody></table></div>
-      <p>추첨이 끝난 <b>${done.length}회 · ${all.length}게임</b> 중 <b>${all.filter(j => j.r).length}게임</b>이 당첨됐어요. ${by("v1")}, ${by("v2")}.</p>
+      <p>추첨이 끝난 <b>${done.length}회 · ${all.length}게임</b> 중 <b>${all.filter(j => j.r).length}게임</b>이 당첨됐어요. ${["v3", "v1", "v2"].filter(s => all.some(j => j.src === s)).map(by).join(", ")}.</p>
       <div class="note">${all.length}게임을 무작위로 사도 평균 ${(all.length * PW).toFixed(1)}게임은 당첨돼요. 게임 수가 적을 때는 조금 많거나 적은 것이 실력인지 운인지 구분할 수 없어요.</div>`;
     $("#scList").innerHTML = rounds.map((r, i) => {
       const vs = log.filter(e => e.round === r), f = vs[vs.length - 1], d = byDrw[r], js = judge(f), win = js && js.some(j => j.r), old = vs.slice(0, -1);
@@ -947,7 +954,7 @@
     hist = hist.filter(r => r.id !== b.dataset.hdel); saveHist(); renderBox(); toast("기록을 지웠어요");
   });
   document.addEventListener("click", (e) => {
-    const sb = e.target.closest(".saveBtn"); if (sb) addRecord({ kind: (sb.dataset.src === "v1" || sb.dataset.src === "v2") && sb.closest("#fixedPicks") ? "추천" : "생성", drw: last.drw + 1, games: [sb.dataset.n.split(",").map(Number)] });
+    const sb = e.target.closest(".saveBtn"); if (sb) addRecord({ kind: /^v\d$/.test(sb.dataset.src) && sb.closest("#fixedPicks") ? "추천" : "생성", drw: last.drw + 1, games: [sb.dataset.n.split(",").map(Number)] });
   });
   $("#mAll").onclick = () => addRecord({ kind: "추천", drw: P.round, games: P.picks.map(p => p.nums) });
   $("#mDel").onclick = () => { if ($("#mDel").dataset.sure) { hist = []; saveHist(); renderBox(); $("#mDel").textContent = "전부 삭제"; delete $("#mDel").dataset.sure; toast("모두 삭제했어요"); } else { $("#mDel").dataset.sure = 1; $("#mDel").textContent = "한 번 더 누르면 전부 삭제"; setTimeout(() => { $("#mDel").textContent = "전부 삭제"; delete $("#mDel").dataset.sure; }, 3000); } };
@@ -1360,10 +1367,10 @@
   $("#btBox").innerHTML = `<p><b>1) 번호 점수 방식</b> — 최근 300회 동안 매 회차 직전까지의 데이터로 점수 상위 10개 번호를 뽑고, 실제 당첨번호와 몇 개 겹쳤는지 셌어요.</p>
     <div class="scroll"><table style="max-width:560px"><thead><tr><th>방식</th><th>평균 적중</th><th>무작위 기대</th></tr></thead><tbody>${Object.entries(B.presets).map(([k, v]) => `<tr><td>${k}</td><td>${v.avgHits.toFixed(3)}</td><td>${v.randomExpect.toFixed(3)}</td></tr>`).join("")}</tbody></table></div>
     <p><b>2) 패턴 필터</b> — 과거 1등 조합 중 ${(B.lift.winnerPass * 100).toFixed(1)}%가 필터를 통과했고, 무작위 조합은 ${(B.lift.randomPass * 100).toFixed(1)}%가 통과했어요. 배율 ×${B.lift.lift.toFixed(3)}.</p>
-    <p><b>3) 생성기 전체</b> — 최근 100회 동안 매 회차 그 직전까지의 데이터로 지금 추천과 같은 설정(후보 수만 ${B.genCand.toLocaleString()}개로 줄임)의 통합 방식 ${B.genGames / 100}게임씩(총 ${B.genGames.toLocaleString()}게임) 만들어 봤어요. 3개 일치(5등) ${B.gen["3"]}회, 4개 일치(4등) ${B.gen["4"]}회, 5개 이상 일치 ${B.gen["5"] + B.gen["5B"] + B.gen["6"]}회였어요. 방식별로는 v1 쪽 ${B.genBy.v1.n}게임에서 5등 ${B.genBy.v1[3]}회·4등 ${B.genBy.v1[4]}회, v2 쪽 ${B.genBy.v2.n}게임에서 5등 ${B.genBy.v2[3]}회·4등 ${B.genBy.v2[4]}회였어요. 무작위로 샀을 때 기대값은 <b>5등 ${(B.genGames * 182780 / 8145060).toFixed(1)}회, 4등 ${(B.genGames * 11115 / 8145060).toFixed(2)}회</b>예요(3개 일치 확률 182,780/8,145,060, 4개 일치 확률 11,115/8,145,060). 이 생성기가 만든 조합의 평균 예상 인기지수는 <b>×${B.genPop.toFixed(3)}</b>이었어요.</p>
+    <p><b>3) 생성기 전체</b> — 최근 100회 동안 매 회차 그 직전까지의 데이터로 지금 추천과 같은 설정(후보 수만 ${B.genCand.toLocaleString()}개로, 바꿔 보는 횟수도 줄임)으로 ${B.genGames / 100}게임씩(총 ${B.genGames.toLocaleString()}게임) 만들어 봤어요. 3개 일치(5등) ${B.gen["3"]}회, 4개 일치(4등) ${B.gen["4"]}회, 5개 이상 일치 ${B.gen["5"] + B.gen["5B"] + B.gen["6"]}회였어요. 무작위로 샀을 때 기대값은 <b>5등 ${(B.genGames * 182780 / 8145060).toFixed(1)}회, 4등 ${(B.genGames * 11115 / 8145060).toFixed(2)}회</b>예요(3개 일치 확률 182,780/8,145,060, 4개 일치 확률 11,115/8,145,060). 이 생성기가 만든 조합의 평균 예상 인기지수는 <b>×${B.genPop.toFixed(3)}</b>이었어요.</p>
     <p class="muted">v1 오류 수정: v1에서는 5등 기대값을 8.8회, 4등을 0.48회로 잘못 계산했어요. 그래서 "기대보다 조금 높다"고 설명했는데, 맞는 값으로 다시 보면 v1 결과(5등 11~12회)는 무작위와 같은 수준이었어요.</p>
     <div class="note"><b>정직한 결론</b><br>어떤 기간을 봐도, 어떤 방식으로 번호 점수를 매겨도 <b>맞힐 확률은 무작위와 차이가 없어요</b>(배율 ≈ 1.0). 로또는 매 회차가 독립된 추첨이라 모든 조합의 1등 확률이 똑같이 <b>1/8,145,060</b>이에요.<br>
-    데이터로 실제 효과가 확인된 것은 딱 하나, <b>"당첨됐을 때 나눠 가질 사람의 수"</b>예요. 그래서 통합판의 v2 쪽은 과거 1등처럼 생긴 조합 중에서, 공식 당첨자 수로 확인한 비인기 조합을, 서로 겹치지 않게 골라요. v1 쪽은 1번째 분석기 방식을 그대로 보여주는 비교용이에요. 재미로, 부담 없는 금액으로 즐겨 주세요.</div>`;
+    번호를 고를 때 데이터로 효과가 확인된 것은 <b>"당첨됐을 때 나눠 가질 사람의 수"</b>예요. 그리고 여러 게임을 살 때는 서로 덜 겹치게 고르면 <b>한 게임이라도 당첨될 확률</b>이 조금 올라가요. v3는 이 두 가지를 함께 맞춰요. 재미로, 부담 없는 금액으로 즐겨 주세요.</div>`;
 
   /* ---------- 효과음·애니메이션 연결 ---------- */
   const syncSnd = () => { const off = !!(window.LottoSound && LottoSound.muted); $("#sndBtn").classList.toggle("off", off); $("#sndBtn").setAttribute("aria-pressed", off ? "true" : "false"); $("#sndBtn .sndico").textContent = off ? "🔇" : "🔊"; $("#sndTxt").textContent = off ? "소리 끔" : "소리"; };

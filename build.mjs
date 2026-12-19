@@ -69,14 +69,16 @@ const popTop = popRows.slice().sort((a, b) => b.i3 - a.i3);
 
 /* ---------- 5. 백테스트 ---------- */
 const W = { hot: 0.5, long: 0.3, due: 0.5 };
-const presets = { "단기 핫번호": { hot: 1, long: 0, due: 0 }, "장기 다출현": { hot: 0, long: 1, due: 0 }, "장기 미출현(콜드)": { hot: -1, long: -0.5, due: 1 }, "혼합(추천에 사용)": W };
+const presets = { "단기 핫번호": { hot: 1, long: 0, due: 0 }, "장기 다출현": { hot: 0, long: 1, due: 0 }, "장기 미출현(콜드)": { hot: -1, long: -0.5, due: 1 }, "혼합(v1·v2에 사용)": W };
 const bt = {}; for (const [k, w] of Object.entries(presets)) bt[k] = E.backtestNumbers(draws, draws.length - 300, w, 10);
 const lift = E.filterLift(draws, 200000, 11);
 const GAMES = 20;
-const PICK_NOTE = "게임끼리 덜 겹치게 + 홀짝·저고 엇갈린 6가지"; // 추천 방식을 바꾸면 이 설명도 바꾸기 (성적표에 표시)
-/* 추천 설정. 2026-12-20 검증(test/audit): spread·maxOverlap 1·maxUse 4 → '5등 이상이 한 게임이라도 나올 확률' 약 37.0% → 41.5% (40회 평균).
-   maxUse 3 은 20게임을 못 채우는 회차가 많아서 쓰지 않음. 1등 확률과 등수별 평균 당첨 수는 바뀌지 않음 */
-const PICK_OPTS = { mode: "mix", games: GAMES, weights: W, ratioMix: "offdiag", spread: true, maxOverlap: 1, maxUse: 4, wPopV1: 15 };
+const PICK_NOTE = "v3 · 20게임 전체 최적화"; // 추천 방식을 바꾸면 이 설명도 바꾸기 (성적표에 표시)
+/* 추천 설정. 공식 추천은 v3 하나(20게임 묶음 최적화), v1·v2 는 앱에서 눌러 보는 선택 옵션.
+   v3: 5등 이상이 한 게임이라도 나올 확률 약 42.6% (찾아 본 값 중 최고), 4등 이상 2.787% (이론 상한). 1등 확률과 등수별 평균 당첨 수는 바뀌지 않음 */
+const PICK_OPTS = { mode: "v3", games: GAMES, weights: W, ratioMix: "offdiag" };
+const V3_STARTS = 6; // 출발점을 바꿔 여러 번 최적화하고 확률이 가장 높은 묶음을 씀
+const RANDOM_ANY = { p5: 0.3836, p4: 0.02752 }; // 아무렇게나 고른 20게임 100벌의 평균 (test/audit/a3_portfolio.mjs)
 const BT_CAND = 10000; // 100회 모두 20게임을 채우는 것을 확인한 값
 /* 20게임 중 한 게임이라도 3개 이상 / 4개 이상 맞을 확률: 8,145,060개 추첨 결과를 모두 세어 계산 (게임마다 4비트 칸, 정수 하나에 7게임) */
 function anyWin(games) {
@@ -90,12 +92,10 @@ function anyWin(games) {
   return { p5: c3 / all, p4: c4 / all };
 }
 const gen = { 3: 0, 4: 0, 5: 0, "5B": 0, 6: 0 }; let genPop = 0, genN = 0;
-const genBy = { v1: { 3: 0, 4: 0, n: 0 }, v2: { 3: 0, 4: 0, n: 0 } };
 for (let t = draws.length - 100; t < draws.length; t++) {
   /* 실제 추천과 같은 설정·시드. 인기도 모델도 그 회차 전까지만으로 다시 학습 (후보 수만 적음) */
   E.setPopModel(fitPop(popRows.filter(r => r.drw < draws[t].drw), 2));
-  const g = E.generate(draws.slice(0, t), { ...PICK_OPTS, candidates: BT_CAND, seed: draws[t].drw });
-  for (const p of g.picks) { const m = p.nums.filter(x => draws[t].nums.includes(x)).length; genBy[p.src].n++; if (m === 3 || m === 4) genBy[p.src][m]++; }
+  const g = E.generate(draws.slice(0, t), { ...PICK_OPTS, candidates: BT_CAND, iters: 20000, seed: draws[t].drw });
   for (const p of g.picks) { genPop += p.pop; genN++; const m = p.nums.filter(x => draws[t].nums.includes(x)).length; if (m === 5 && p.nums.includes(draws[t].bonus)) gen["5B"]++; else if (m >= 3) gen[m]++; }
 }
 
@@ -103,12 +103,17 @@ E.setPopModel(popModel);
 
 /* ---------- 6. 이번 회차 추천 ---------- */
 const round = draws[draws.length - 1].drw + 1;
-let g = E.generate(draws, { ...PICK_OPTS, candidatesV1: 250000, candidates: 300000, seed: round });
-if (g.picks.length < GAMES) { console.log("겹침 1개로는 " + g.picks.length + "게임뿐이라 겹침 2개로 다시 뽑음"); g = E.generate(draws, { ...PICK_OPTS, maxOverlap: 2, candidatesV1: 250000, candidates: 300000, seed: round }); }
-const any = anyWin(g.picks.map(p => p.nums));
-let ovMax = 0; g.picks.forEach((p, i) => g.picks.slice(0, i).forEach(q => { ovMax = Math.max(ovMax, p.nums.filter(x => q.nums.includes(x)).length); }));
 const F2 = E.buildFilter(draws);
-const picks = { round, seed: round, games: GAMES, any, ovMax, maxUse: PICK_OPTS.maxUse, pools: g.pools, picks: g.picks.map(p => ({ nums: p.nums, f: p.f, pop: p.pop, src: p.src, passV2: E.passFilter(p.f, F2) })) };
+const pack = (g) => {
+  const any = anyWin(g.picks.map(p => p.nums)); let ovMax = 0; const use = {};
+  g.picks.forEach((p, i) => { p.nums.forEach(n => use[n] = (use[n] || 0) + 1); g.picks.slice(0, i).forEach(q => { ovMax = Math.max(ovMax, p.nums.filter(x => q.nums.includes(x)).length); }); });
+  return { any, ovMax, maxUse: Math.max(...Object.values(use)), nUsed: Object.keys(use).length, pool: g.poolSize, picks: g.picks.map(p => ({ nums: p.nums, f: p.f, pop: p.pop, src: p.src })) };
+};
+let best = null;
+for (let k = 0; k < V3_STARTS; k++) { const r = pack(E.generate(draws, { ...PICK_OPTS, candidates: 60000, iters: 200000, seed: round + k * 100000 })); if (r.picks.length === GAMES && (!best || r.any.p5 > best.any.p5)) best = r; }
+if (!best) throw new Error("v3 추천을 " + GAMES + "게임 채우지 못함");
+const opt = (mode, candidates) => pack(E.generate(draws, { mode, games: GAMES, candidates, seed: round, weights: W, ratioMix: "offdiag" }));
+const picks = { round, seed: round, games: GAMES, starts: V3_STARTS, rand: RANDOM_ANY, ...best, alt: { v1: opt("v1", 250000), v2: opt("v2", 300000) } };
 /* ---------- 6-1. 추천 장부 data/picks_log.json (성적표용) ----------
    추첨 전에 만든 추천만 기록. 같은 회차 번호가 바뀌면 지우지 않고 새 판을 덧붙이고, 마지막 판이 '최종'.
    판매 마감(추첨일 20:00 KST) 뒤에는 이미 기록된 회차를 절대 바꾸지 않음 */
@@ -116,8 +121,8 @@ let picksLog = [];
 {
   const file = BASE + "data/picks_log.json";
   picksLog = JSON.parse(await fs.readFile(file, "utf8")); // 장부가 깨졌으면 조용히 새로 만들지 않고 여기서 멈춤
-  const of = (s) => g.picks.filter(p => p.src === s).map(p => p.nums), cur = { v1: of("v1"), v2: of("v2") };
-  const prev = picksLog.filter(e => e.round === round).pop(), same = prev && JSON.stringify([prev.v1, prev.v2]) === JSON.stringify([cur.v1, cur.v2]);
+  const cur = { v3: picks.picks.map(p => p.nums) }; // 예전 기록은 v1·v2 로 나뉘어 있음
+  const prev = picksLog.filter(e => e.round === round).pop(), same = prev && JSON.stringify(prev.v3) === JSON.stringify(cur.v3);
   const close = Date.parse(draws[draws.length - 1].date + "T20:00:00+09:00") + 7 * 864e5, late = Date.now() >= close;
   if (!same && !late) {
     picksLog.push({ round, at: new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10), note: PICK_NOTE, ...cur });
@@ -130,7 +135,7 @@ const data = {
   verify: { errors, v1diff, statCheck },
   official: offStats ? { history: offStats.history.history, noStats: offStats.noStats, pairs: offStats.set[2].list.slice(0, 30), triples: offStats.set[3].list.slice(0, 20), quads: offStats.set[4].list.slice(0, 15) } : null,
   pop: { model: popModel, cv: popCV, randPop, top: popTop.slice(0, 10).map(r => ({ drw: r.drw, nums: r.nums, i3: r.i3 })), bottom: popTop.slice(-10).reverse().map(r => ({ drw: r.drw, nums: r.nums, i3: r.i3 })), n: popRows.length },
-  backtest: { presets: bt, lift, gen, genBy, genGames: genN, genCand: BT_CAND, genPop: genPop / genN },
+  backtest: { presets: bt, lift, gen, genGames: genN, genCand: BT_CAND, genPop: genPop / genN },
 };
 /* ---------- 7. 당첨 판매점 → app/shops/s{백의자리}.json (필요할 때만 불러오는 조각) ---------- */
 let shopInfo = null;
@@ -163,5 +168,5 @@ for (const f of ["icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple
 await fs.writeFile(BASE + "app/manifest.webmanifest", JSON.stringify({ name: "민이의 로또 분석기", short_name: "로또분석", start_url: "./", scope: "./", display: "standalone", background_color: "#141a28", theme_color: "#1d2433", lang: "ko",
   icons: [{ src: "icon-192.png", sizes: "192x192", type: "image/png" }, { src: "icon-512.png", sizes: "512x512", type: "image/png" }, { src: "icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }] }), "utf8");
 await fs.writeFile(BASE + "app/index.html", html, "utf8");
-await fs.writeFile(BASE + `추천번호_${round}회_통합${GAMES}게임.txt`, [`${round}회 추천 조합 통합판 ${GAMES}게임 (v1 방식 ${g.pools ? Math.ceil(GAMES / 2) : 0} + v2 방식 ${GAMES - Math.ceil(GAMES / 2)}, 동행복권 공식 ${draws[draws.length - 1].drw}회까지 데이터, 시드 ${round})`, ""].concat(g.picks.map((p, i) => `${String(i + 1).padStart(2, " ")}. [${p.src}] ${p.nums.map(n => String(n).padStart(2, " ")).join("  ")}   (합 ${p.f.sum}, 홀짝 ${p.f.odd}:${6 - p.f.odd}, 저고 ${p.f.low}:${6 - p.f.low}, AC ${p.f.ac}, 예상 인기지수 x${p.pop.toFixed(3)})`)).join("\r\n"), "utf8");
-console.log("완료:", round + "회", JSON.stringify(g.picks.map(p => [p.nums.join(","), +p.pop.toFixed(3), p.f.sum])), "\n인기CV", JSON.stringify(popCV), "무작위분위", randPop.map(x => x.toFixed(3)).join("/"), "\n백테스트", JSON.stringify(gen), "생성기 평균인기", (genPop / genN).toFixed(3), "lift", lift.lift.toFixed(3), "\n대조", JSON.stringify(statCheck), "v1차이 날짜", JSON.stringify(v1diff && v1diff.date), "\n방식별 백테스트", JSON.stringify(genBy));
+await fs.writeFile(BASE + `추천번호_${round}회_v3_${GAMES}게임.txt`, [`${round}회 추천 조합 v3 ${GAMES}게임 (동행복권 공식 ${draws[draws.length - 1].drw}회까지 데이터, 시드 ${round})`, `한 게임이라도 5등 이상 ${(picks.any.p5 * 100).toFixed(2)}%, 4등 이상 ${(picks.any.p4 * 100).toFixed(3)}%`, ""].concat(picks.picks.map((p, i) => `${String(i + 1).padStart(2, " ")}. [${p.src}] ${p.nums.map(n => String(n).padStart(2, " ")).join("  ")}   (합 ${p.f.sum}, 홀짝 ${p.f.odd}:${6 - p.f.odd}, 저고 ${p.f.low}:${6 - p.f.low}, AC ${p.f.ac}, 예상 인기지수 x${p.pop.toFixed(3)})`)).join("\r\n"), "utf8");
+console.log("완료:", round + "회", JSON.stringify(picks.picks.map(p => [p.nums.join(","), +p.pop.toFixed(3), p.f.sum])), "\n인기CV", JSON.stringify(popCV), "무작위분위", randPop.map(x => x.toFixed(3)).join("/"), "\n백테스트", JSON.stringify(gen), "생성기 평균인기", (genPop / genN).toFixed(3), "lift", lift.lift.toFixed(3), "\n대조", JSON.stringify(statCheck), "v1차이 날짜", JSON.stringify(v1diff && v1diff.date));

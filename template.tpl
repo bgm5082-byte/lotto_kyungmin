@@ -203,6 +203,7 @@
   <nav id="tabs" aria-label="목차">
     <button data-s="pick" class="on">추천 번호</button>
     <button data-s="gen">직접 다시 뽑기</button>
+    <button data-s="score">추천 성적표</button>
     <button data-s="mine">내 번호·당첨 확인</button>
     <button data-s="shop">당첨 판매점</button>
     <button data-s="hist">회차별 당첨번호</button>
@@ -244,6 +245,15 @@
     <h2>추천 조합을 고른 기준</h2>
     <ul class="tight" id="criteria"></ul>
   </div>
+</section>
+
+<section id="s-score">
+  <div class="card">
+    <h2>추천 성적표</h2>
+    <div class="muted">앱이 추첨 전에 올린 추천 번호와 실제 결과예요. 회차마다 자동으로 쌓이고, 낙첨도 그대로 남겨요.</div>
+    <div id="scSum" style="margin-top:10px"></div>
+  </div>
+  <div class="card"><h2>회차별 결과</h2><div id="scList"></div></div>
 </section>
 
 <section id="s-gen">
@@ -464,8 +474,8 @@
   <div class="card"><h2>공식 누적 히스토리</h2><div id="offHist"></div></div>
   <div class="card"><h2>공식 번호별 당첨 통계 — 최근 4·8·12·52주와 전체</h2><div class="muted">동행복권 통계 메뉴에서 받은 값(보너스 미포함)이에요. 제 계산과 모두 일치하는 것을 확인했어요.</div><div class="tblwrap" style="margin-top:8px"><table id="offNum"></table></div></div>
   <div class="grid2">
-    <div class="card"><h2>함께 많이 나온 2개 번호</h2><div class="muted">공식 집계 기간: 573회 ~</div><div id="offPair"></div></div>
-    <div class="card"><h2>함께 많이 나온 3개 · 4개 번호</h2><div class="muted">공식 집계 기간: 573회 ~</div><div id="offTri"></div></div>
+    <div class="card"><h2>함께 많이 나온 2개 번호</h2><div class="muted">공식 집계 기간: <span class="offFrom"></span>회 ~</div><div id="offPair"></div></div>
+    <div class="card"><h2>함께 많이 나온 3개 · 4개 번호</h2><div class="muted">공식 집계 기간: <span class="offFrom"></span>회 ~</div><div id="offTri"></div></div>
   </div>
 </section>
 
@@ -854,6 +864,30 @@
     return `<span class="rank ${r ? "win" : "lose"}">${drw}회 ${r ? r + "등" : "낙첨"} · ${m}개 일치${nums.includes(d.bonus) ? " + 보너스" : ""}</span>`;
   };
   const ballsHit = (nums, drw) => { const d = byDrw[drw]; return nums.map(n => `<span class="ball sm ${ballClass(n)}${d && (d.nums.includes(n) || d.bonus === n) ? " hit" : ""}">${n}</span>`).join(""); };
+  document.querySelectorAll(".offFrom").forEach(x => x.textContent = (D.verify.statCheck && D.verify.statCheck.pairFrom) || 1);
+  /* 추천 성적표: data/picks_log.json 장부. 같은 회차에 여러 판이 있으면 마지막 판이 '최종'(합계는 최종판만) */
+  (() => {
+    const log = D.picksLog || [], rounds = [...new Set(log.map(e => e.round))].sort((a, b) => b - a);
+    const gamesOf = (e) => [...e.v1.map(n => ({ n, src: "v1" })), ...e.v2.map(n => ({ n, src: "v2" }))];
+    const matchOf = (n, d) => n.filter(x => d.nums.includes(x)).length;
+    const judge = (e) => { const d = byDrw[e.round]; return d ? gamesOf(e).map(g => ({ ...g, r: rankOf(g.n, d), m: matchOf(g.n, d) })) : null; };
+    const label = (js) => { const w = [1, 2, 3, 4, 5].map(k => [k, js.filter(j => j.r === k).length]).filter(x => x[1]); return w.length ? w.map(([k, c]) => `${k}등 ${c}게임`).join(" · ") : `모두 낙첨 · 최고 ${Math.max(...js.map(j => j.m))}개 일치`; };
+    const row = (g, i, rd) => `<div class="game"><span class="tag" style="width:58px;color:${g.src === "v1" ? "#b4541a" : "#2f5bd3"}">${i + 1}. ${g.src}</span><div>${g.n.map(n => `<span class="ball sm ${ballClass(n)}${byDrw[rd] && (byDrw[rd].nums.includes(n) || (g.r === 2 && n === byDrw[rd].bonus)) ? " hit" : ""}">${n}</span>`).join("")}</div>${byDrw[rd] ? `<div class="chips"><span class="rank ${g.r ? "win" : "lose"}">${g.r ? g.r + "등 · " : ""}${g.m}개 일치${g.r === 2 ? " + 보너스" : ""}</span></div>` : ""}</div>`;
+    const fin = rounds.map(r => log.filter(e => e.round === r).pop()), done = fin.map(judge).filter(Boolean), all = done.flat();
+    const PW = (1 + 6 + 228 + 11115 + 182780) / 8145060, won = k => all.filter(j => j.r === k).length;
+    const by = (s) => { const a = all.filter(j => j.src === s); return `${s} 방식 ${a.length}게임 중 ${a.filter(j => j.r).length}게임 당첨`; };
+    $("#scSum").innerHTML = !all.length ? `<div class="muted">아직 추첨이 끝난 추천이 없어요.</div>` : `<div class="scroll"><table style="max-width:520px"><thead><tr><th>등수</th><th>추천 결과</th><th>무작위로 샀을 때 평균</th></tr></thead><tbody>` +
+      [[1, 1], [2, 6], [3, 228], [4, 11115], [5, 182780]].map(([k, c]) => { const x = all.length * c / 8145060; return `<tr><td>${k}등</td><td>${won(k) ? `<b class="ok">${won(k)}게임</b>` : "0게임"}</td><td>${x >= 0.01 ? x.toFixed(2) + "게임" : "0.01게임 미만"}</td></tr>`; }).join("") + `</tbody></table></div>
+      <p>추첨이 끝난 <b>${done.length}회 · ${all.length}게임</b> 중 <b>${all.filter(j => j.r).length}게임</b>이 당첨됐어요. ${by("v1")}, ${by("v2")}.</p>
+      <div class="note">${all.length}게임을 무작위로 사도 평균 ${(all.length * PW).toFixed(1)}게임은 당첨돼요. 게임 수가 적을 때는 조금 많거나 적은 것이 실력인지 운인지 구분할 수 없어요.</div>`;
+    $("#scList").innerHTML = rounds.map((r, i) => {
+      const vs = log.filter(e => e.round === r), f = vs[vs.length - 1], d = byDrw[r], js = judge(f), win = js && js.some(j => j.r), old = vs.slice(0, -1);
+      return `<details class="ticket" style="margin-top:10px" ${i === rounds.findIndex(x => byDrw[x]) ? "open" : ""}><summary style="cursor:pointer;min-height:36px"><b>${r}회</b> <span class="muted">${d ? d.date : "추첨 전"} · ${gamesOf(f).length}게임</span> <span class="rank ${win ? "win" : "lose"}" style="white-space:nowrap">${js ? label(js) : "추첨 전"}</span></summary>
+        ${d ? `<div class="muted" style="margin-top:4px">당첨번호 <span style="white-space:nowrap">${d.nums.map(n => ball(n, true)).join("")}<span class="plus">+</span>${ball(d.bonus, true)}</span></div>` : ""}
+        <div class="muted" style="margin:4px 0">${esc(f.at)} 기록 · ${esc(f.note)}</div>${(js || gamesOf(f)).map((g, k) => row(g, k, r)).join("")}
+        ${old.length ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer;min-height:32px">번호를 바꾸기 전의 추천 ${old.length}판 (합계에는 안 넣었어요)</summary>${old.map(e => { const o = judge(e); return `<h3>${esc(e.at)} · ${esc(e.note)}${o ? " — " + label(o) : ""}</h3>${(o || gamesOf(e)).map((g, k) => row(g, k, r)).join("")}`; }).join("")}</details>` : ""}</details>`;
+    }).join("") || `<div class="muted">기록이 없어요.</div>`;
+  })();
   /* 저장함 (확인 기록): 기록 1개 = 용지 1장 또는 번호 묶음. 이 기기 localStorage 에만 저장 */
   const nowStr = () => { const t = new Date(), p = (n) => String(n).padStart(2, "0"); return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())} ${p(t.getHours())}:${p(t.getMinutes())}`; };
   const sigOf = (r) => r.drw + ":" + r.games.map(g => g.join(",")).join("|");
@@ -1312,7 +1346,7 @@
   $("#checkBox").innerHTML = `<ul class="tight">
     <li><b>데이터 출처</b>: 동행복권 공식 사이트의 추첨결과 데이터, 1회~${last.drw}회 전체예요. 당첨번호, 보너스, 추첨일, 1~5등 당첨자 수, 1등 당첨금, 총판매금액, 1등 자동·수동·반자동 인원이 들어 있어요. 형식 검사 오류는 <span class="${V.errors.length ? "ng" : "ok"}">${V.errors.length}건</span>이에요.</li>
     ${VD ? `<li><b>v1 데이터(lotto.co.kr)와 대조</b>: 당첨번호와 보너스 불일치 <span class="ok">${VD.nums.length}건</span>, 1등 당첨자 수 불일치 ${VD.winners.length}건, 1등 당첨금 불일치 ${VD.prize.length}건, <span class="ng">추첨일 불일치 ${VD.date.length}건</span>${VD.date.length ? " — " + VD.date.map(d => `${d[0]}회: lotto.co.kr ${d[1]} → 공식 ${d[2]}`).join(", ") : ""}. v2는 공식 날짜를 써요. 날짜는 분석 결과에는 영향이 없어요.</li>` : ""}
-    ${SC ? `<li><b>공식 통계 메뉴와 대조</b>: 번호별 당첨 통계(최근 4·5·8·10·12·15·20·30·50·52·100회와 전체, 보너스 포함/미포함 ${SC.numKeys}종)가 제 계산과 <span class="ok">${SC.numBad ? SC.numBad + "건 불일치" : "모두 일치"}</span>해요. 2개 번호 동반출현 ${SC.pairs}쌍은 <span class="ok">불일치 ${SC.pairBad}건</span>이에요. 공식 조합 통계는 <b>573회(2013-11-23)부터</b> 집계한 값이라 같은 기간으로 맞춰서 대조했어요.</li>` : ""}
+    ${SC ? `<li><b>공식 통계 메뉴와 대조</b>: 번호별 당첨 통계(최근 4·5·8·10·12·15·20·30·50·52·100회와 전체, 보너스 포함/미포함 ${SC.numKeys}종)가 제 계산과 <span class="ok">${SC.numBad ? SC.numBad + "건 불일치" : "모두 일치"}</span>해요. 2개 번호 동반출현 ${SC.pairs}쌍은 <span class="ok">불일치 ${SC.pairBad}건</span>이에요. 공식 조합 통계는 <b>${SC.pairFrom}회부터</b> 집계한 값이라 같은 기간으로 맞춰서 대조했어요.</li>` : ""}
     <li><b>v1에서 고친 점</b>
       <ol style="margin:4px 0;padding-left:18px">
         <li>총합 상한이 177이라 당첨 시 덜 나눠 갖는 고합계 조합을 잘라냈어요. 공식 데이터에서 총합 180 이상 당첨조합의 인기지수는 ×0.91이었어요. → 상한을 97% 분위로 넓혔어요.</li>

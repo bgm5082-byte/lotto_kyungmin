@@ -38,8 +38,10 @@ try {
     win.forEach(d => { d.nums.forEach(x => cnt[x]++); if (b === "Y") cnt[d.bonus]++; });
     arr.forEach(r => { if (cnt[r.wnNo] !== r.cnt) bad.push(k + ":" + r.wnNo); });
   }
-  const pc = {}; draws.filter(d => d.drw >= 573 && d.drw <= L).forEach(d => { const a = d.nums; for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) pc[a[i] + "-" + a[j]] = (pc[a[i] + "-" + a[j]] || 0) + 1; });
-  statCheck = { L, numKeys: Object.keys(offStats.noStats).length, numBad: bad.length, pairBad: offStats.set[2].list.filter(r => pc[r.no1 + "-" + r.no2] !== r.count).length, pairs: offStats.set[2].list.length };
+  // 동반출현 집계 시작 회차: 예전에는 573회부터, 2026-12-19부터는 1회부터. 공식 합계(회차 수 × 15)로 시작 회차를 알아냄
+  const pairList = offStats.set[2].list, pairFrom = L - pairList.reduce((a, r) => a + r.count, 0) / 15 + 1;
+  const pc = {}; draws.filter(d => d.drw >= pairFrom && d.drw <= L).forEach(d => { const a = d.nums; for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) pc[a[i] + "-" + a[j]] = (pc[a[i] + "-" + a[j]] || 0) + 1; });
+  statCheck = { L, numKeys: Object.keys(offStats.noStats).length, numBad: bad.length, pairFrom: Math.round(pairFrom), pairBad: pairList.filter(r => (pc[r.no1 + "-" + r.no2] || 0) !== r.count).length, pairs: pairList.length };
 } catch (e) { console.log("공식 통계 스냅샷 없음"); }
 
 /* ---------- 4. 인기도 모델 (공식 3·4등 당첨자 수 / 판매량) ---------- */
@@ -71,6 +73,7 @@ const presets = { "단기 핫번호": { hot: 1, long: 0, due: 0 }, "장기 다�
 const bt = {}; for (const [k, w] of Object.entries(presets)) bt[k] = E.backtestNumbers(draws, draws.length - 300, w, 10);
 const lift = E.filterLift(draws, 200000, 11);
 const GAMES = 20;
+const PICK_NOTE = "홀짝·저고 엇갈린 6가지"; // 추천 방식을 바꾸면 이 설명도 바꾸기 (성적표에 표시)
 const gen = { 3: 0, 4: 0, 5: 0, "5B": 0, 6: 0 }; let genPop = 0, genN = 0;
 const genBy = { v1: { 3: 0, 4: 0, n: 0 }, v2: { 3: 0, 4: 0, n: 0 } };
 for (let t = draws.length - 100; t < draws.length; t++) {
@@ -84,9 +87,24 @@ const round = draws[draws.length - 1].drw + 1;
 const g = E.generate(draws, { mode: "mix", games: GAMES, candidatesV1: 250000, candidates: 300000, seed: round, weights: W, ratioMix: "offdiag" });
 const F2 = E.buildFilter(draws);
 const picks = { round, seed: round, games: GAMES, pools: g.pools, picks: g.picks.map(p => ({ nums: p.nums, f: p.f, pop: p.pop, src: p.src, passV2: E.passFilter(p.f, F2) })) };
+/* ---------- 6-1. 추천 장부 data/picks_log.json (성적표용) ----------
+   추첨 전에 만든 추천만 기록. 같은 회차 번호가 바뀌면 지우지 않고 새 판을 덧붙이고, 마지막 판이 '최종'.
+   판매 마감(추첨일 20:00 KST) 뒤에는 이미 기록된 회차를 절대 바꾸지 않음 */
+let picksLog = [];
+{
+  const file = BASE + "data/picks_log.json";
+  picksLog = JSON.parse(await fs.readFile(file, "utf8")); // 장부가 깨졌으면 조용히 새로 만들지 않고 여기서 멈춤
+  const of = (s) => g.picks.filter(p => p.src === s).map(p => p.nums), cur = { v1: of("v1"), v2: of("v2") };
+  const prev = picksLog.filter(e => e.round === round).pop(), same = prev && JSON.stringify([prev.v1, prev.v2]) === JSON.stringify([cur.v1, cur.v2]);
+  const close = Date.parse(draws[draws.length - 1].date + "T20:00:00+09:00") + 7 * 864e5, late = Date.now() >= close;
+  if (!same && !late) {
+    picksLog.push({ round, at: new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10), note: PICK_NOTE, ...cur });
+    await fs.writeFile(file, "[\n" + picksLog.map(e => JSON.stringify(e)).join(",\n") + "\n]\n", "utf8");
+  } else if (!same && late) console.log("판매 마감 뒤라 추천 장부에 기록하지 않음:", round + "회");
+}
 
 const data = {
-  builtAt: new Date().toISOString().slice(0, 10), draws, picks,
+  builtAt: new Date().toISOString().slice(0, 10), draws, picks, picksLog,
   verify: { errors, v1diff, statCheck },
   official: offStats ? { history: offStats.history.history, noStats: offStats.noStats, pairs: offStats.set[2].list.slice(0, 30), triples: offStats.set[3].list.slice(0, 20), quads: offStats.set[4].list.slice(0, 15) } : null,
   pop: { model: popModel, cv: popCV, randPop, top: popTop.slice(0, 10).map(r => ({ drw: r.drw, nums: r.nums, i3: r.i3 })), bottom: popTop.slice(-10).reverse().map(r => ({ drw: r.drw, nums: r.nums, i3: r.i3 })), n: popRows.length },

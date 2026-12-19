@@ -234,11 +234,12 @@
       const off = o.ratioMix === "offdiag"; qAll = ratioQuota(allowed, o.games, off); const q1 = ratioQuota(allowed, nA, off);
       qA = {}; for (const k in q1) qA[k] = Math.min(q1[k], qAll[k] || 0);
     }
-    const a = generateCore(draws, Object.assign({}, o, { mode: "v1", games: nA, candidates: o.candidatesV1 || o.candidates }, qAll ? { ratioQuota: qA } : {}));
+    const a = generateCore(draws, Object.assign({}, o, { mode: "v1", games: nA, candidates: o.candidatesV1 || o.candidates }, o.wPopV1 != null ? { wPop: o.wPopV1 } : {}, qAll ? { ratioQuota: qA } : {}));
     let qB = null;
     if (qAll) { qB = Object.assign({}, qAll); a.picks.forEach(p => { const k = p.f.odd + "|" + p.f.low; if (qB[k]) qB[k]--; }); }
     // v1 방식이 조건 때문에 다 못 채우면 남은 자리를 v2 방식이 채움 (기본 추천은 v1 이 항상 다 채우므로 그대로)
-    const b = generateCore(draws, Object.assign({}, o, { mode: "v2", games: nB + (nA - a.picks.length), avoid: a.picks.map(p => p.nums.join(",")) }, qB ? { ratioQuota: qB } : {}));
+    // spread: v2 가 v1 이 고른 게임까지 보고 겹침(maxOverlap)·번호 사용 한도(maxUse)를 지킴. 안 주면 예전처럼 절반씩 따로
+    const b = generateCore(draws, Object.assign({}, o, o.spread ? { prior: (o.prior || []).concat(a.picks) } : {}, { mode: "v2", games: nB + (nA - a.picks.length), avoid: a.picks.map(p => p.nums.join(",")) }, qB ? { ratioQuota: qB } : {}));
     return { picks: a.picks.concat(b.picks), poolSize: a.poolSize + b.poolSize, pools: [a.poolSize, b.poolSize], score: b.score };
   }
   function generateCore(draws, opts) {

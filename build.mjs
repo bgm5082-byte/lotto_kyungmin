@@ -73,20 +73,42 @@ const presets = { "단기 핫번호": { hot: 1, long: 0, due: 0 }, "장기 다�
 const bt = {}; for (const [k, w] of Object.entries(presets)) bt[k] = E.backtestNumbers(draws, draws.length - 300, w, 10);
 const lift = E.filterLift(draws, 200000, 11);
 const GAMES = 20;
-const PICK_NOTE = "홀짝·저고 엇갈린 6가지"; // 추천 방식을 바꾸면 이 설명도 바꾸기 (성적표에 표시)
+const PICK_NOTE = "게임끼리 덜 겹치게 + 홀짝·저고 엇갈린 6가지"; // 추천 방식을 바꾸면 이 설명도 바꾸기 (성적표에 표시)
+/* 추천 설정. 2026-12-20 검증(test/audit): spread·maxOverlap 1·maxUse 4 → '5등 이상이 한 게임이라도 나올 확률' 약 37.0% → 41.5% (40회 평균).
+   maxUse 3 은 20게임을 못 채우는 회차가 많아서 쓰지 않음. 1등 확률과 등수별 평균 당첨 수는 바뀌지 않음 */
+const PICK_OPTS = { mode: "mix", games: GAMES, weights: W, ratioMix: "offdiag", spread: true, maxOverlap: 1, maxUse: 4, wPopV1: 15 };
+const BT_CAND = 10000; // 100회 모두 20게임을 채우는 것을 확인한 값
+/* 20게임 중 한 게임이라도 3개 이상 / 4개 이상 맞을 확률: 8,145,060개 추첨 결과를 모두 세어 계산 (게임마다 4비트 칸, 정수 하나에 7게임) */
+function anyWin(games) {
+  const G = Math.ceil(games.length / 7), M = Array.from({ length: 3 }, () => new Int32Array(46)); if (G > 3) throw new Error("21게임까지만");
+  games.forEach((n, i) => n.forEach(x => { M[Math.floor(i / 7)][x] += 1 << (4 * (i % 7)); }));
+  const [A, B, C3] = M, T = 0x8888888, K3 = 0x5555555, K4 = 0x4444444; let c3 = 0, c4 = 0, all = 0;
+  for (let a = 1; a <= 40; a++) for (let b = a + 1; b <= 41; b++) for (let c = b + 1; c <= 42; c++) for (let d = c + 1; d <= 43; d++) {
+    const x = A[a] + A[b] + A[c] + A[d], y = B[a] + B[b] + B[c] + B[d], z = C3[a] + C3[b] + C3[c] + C3[d];
+    for (let e = d + 1; e <= 44; e++) { const x5 = x + A[e], y5 = y + B[e], z5 = z + C3[e]; for (let f = e + 1; f <= 45; f++) { const p = x5 + A[f], q = y5 + B[f], r = z5 + C3[f]; all++; if (((p + K3) | (q + K3) | (r + K3)) & T) { c3++; if (((p + K4) | (q + K4) | (r + K4)) & T) c4++; } } }
+  }
+  return { p5: c3 / all, p4: c4 / all };
+}
 const gen = { 3: 0, 4: 0, 5: 0, "5B": 0, 6: 0 }; let genPop = 0, genN = 0;
 const genBy = { v1: { 3: 0, 4: 0, n: 0 }, v2: { 3: 0, 4: 0, n: 0 } };
 for (let t = draws.length - 100; t < draws.length; t++) {
-  const g = E.generate(draws.slice(0, t), { mode: "mix", games: GAMES, candidates: 8000, seed: t, weights: W, ratioMix: "offdiag" });
+  /* 실제 추천과 같은 설정·시드. 인기도 모델도 그 회차 전까지만으로 다시 학습 (후보 수만 적음) */
+  E.setPopModel(fitPop(popRows.filter(r => r.drw < draws[t].drw), 2));
+  const g = E.generate(draws.slice(0, t), { ...PICK_OPTS, candidates: BT_CAND, seed: draws[t].drw });
   for (const p of g.picks) { const m = p.nums.filter(x => draws[t].nums.includes(x)).length; genBy[p.src].n++; if (m === 3 || m === 4) genBy[p.src][m]++; }
   for (const p of g.picks) { genPop += p.pop; genN++; const m = p.nums.filter(x => draws[t].nums.includes(x)).length; if (m === 5 && p.nums.includes(draws[t].bonus)) gen["5B"]++; else if (m >= 3) gen[m]++; }
 }
 
+E.setPopModel(popModel);
+
 /* ---------- 6. 이번 회차 추천 ---------- */
 const round = draws[draws.length - 1].drw + 1;
-const g = E.generate(draws, { mode: "mix", games: GAMES, candidatesV1: 250000, candidates: 300000, seed: round, weights: W, ratioMix: "offdiag" });
+let g = E.generate(draws, { ...PICK_OPTS, candidatesV1: 250000, candidates: 300000, seed: round });
+if (g.picks.length < GAMES) { console.log("겹침 1개로는 " + g.picks.length + "게임뿐이라 겹침 2개로 다시 뽑음"); g = E.generate(draws, { ...PICK_OPTS, maxOverlap: 2, candidatesV1: 250000, candidates: 300000, seed: round }); }
+const any = anyWin(g.picks.map(p => p.nums));
+let ovMax = 0; g.picks.forEach((p, i) => g.picks.slice(0, i).forEach(q => { ovMax = Math.max(ovMax, p.nums.filter(x => q.nums.includes(x)).length); }));
 const F2 = E.buildFilter(draws);
-const picks = { round, seed: round, games: GAMES, pools: g.pools, picks: g.picks.map(p => ({ nums: p.nums, f: p.f, pop: p.pop, src: p.src, passV2: E.passFilter(p.f, F2) })) };
+const picks = { round, seed: round, games: GAMES, any, ovMax, maxUse: PICK_OPTS.maxUse, pools: g.pools, picks: g.picks.map(p => ({ nums: p.nums, f: p.f, pop: p.pop, src: p.src, passV2: E.passFilter(p.f, F2) })) };
 /* ---------- 6-1. 추천 장부 data/picks_log.json (성적표용) ----------
    추첨 전에 만든 추천만 기록. 같은 회차 번호가 바뀌면 지우지 않고 새 판을 덧붙이고, 마지막 판이 '최종'.
    판매 마감(추첨일 20:00 KST) 뒤에는 이미 기록된 회차를 절대 바꾸지 않음 */
@@ -104,11 +126,11 @@ let picksLog = [];
 }
 
 const data = {
-  builtAt: new Date().toISOString().slice(0, 10), draws, picks, picksLog,
+  builtAt: new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10), draws, picks, picksLog,
   verify: { errors, v1diff, statCheck },
   official: offStats ? { history: offStats.history.history, noStats: offStats.noStats, pairs: offStats.set[2].list.slice(0, 30), triples: offStats.set[3].list.slice(0, 20), quads: offStats.set[4].list.slice(0, 15) } : null,
   pop: { model: popModel, cv: popCV, randPop, top: popTop.slice(0, 10).map(r => ({ drw: r.drw, nums: r.nums, i3: r.i3 })), bottom: popTop.slice(-10).reverse().map(r => ({ drw: r.drw, nums: r.nums, i3: r.i3 })), n: popRows.length },
-  backtest: { presets: bt, lift, gen, genBy, genGames: genN, genPop: genPop / genN },
+  backtest: { presets: bt, lift, gen, genBy, genGames: genN, genCand: BT_CAND, genPop: genPop / genN },
 };
 /* ---------- 7. 당첨 판매점 → app/shops/s{백의자리}.json (필요할 때만 불러오는 조각) ---------- */
 let shopInfo = null;

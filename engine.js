@@ -11,6 +11,7 @@
   }
 
   /* ---------- 한 조합의 패턴 지표 ---------- */
+  function runPairs(nums) { let k = 0; for (let i = 1; i < nums.length; i++) if (nums[i] === nums[i - 1] + 1) k++; return k; }
   function maxRun(nums) { let best = 1, cur = 1; for (let i = 1; i < nums.length; i++) { cur = nums[i] === nums[i - 1] + 1 ? cur + 1 : 1; if (cur > best) best = cur; } return best; }
   function acValue(nums) { const d = new Set(); for (let i = 0; i < nums.length; i++) for (let j = i + 1; j < nums.length; j++) d.add(nums[j] - nums[i]); return d.size - (nums.length - 1); }
   function endingPattern(nums) {
@@ -67,7 +68,7 @@
       sum: s, sumBin: sumBin(s),
       odd: nums.filter(n => n % 2).length,
       low: nums.filter(n => n <= LOW_MAX).length,
-      run: maxRun(nums),
+      run: maxRun(nums), pairs: runPairs(nums),
       ac: acValue(nums),
       ending: endingPattern(nums),
       endSum: nums.reduce((a, n) => a + n % 10, 0),
@@ -165,7 +166,7 @@
   }
   function passFilter(f, F) {
     return f.sum >= F.sumMin && f.sum <= F.sumMax && f.span >= F.spanMin && f.span <= F.spanMax &&
-      F.odd.includes(f.odd) && F.low.includes(f.low) && f.run <= F.runMax && f.ac >= F.acMin &&
+      F.odd.includes(f.odd) && F.low.includes(f.low) && f.run <= F.runMax && (!F.runSet || F.runSet.includes(f.run)) && (!F.pairSet || F.pairSet.includes(f.pairs)) && f.ac >= F.acMin &&
       (!F.acSet || F.acSet.includes(f.ac)) && (!F.endings || F.endings.includes(f.ending)) && (f.carry === undefined || f.carry <= F.carryMax) &&
       (f.neighbor === undefined || f.neighbor <= F.neighborMax) && f.maxZone <= F.maxZone && f.emptyZones <= F.emptyZonesMax &&
       (f.line === undefined || (f.line <= (F.lineMax == null ? 6 : F.lineMax) && f.chain <= (F.chainMax == null ? 6 : F.chainMax) && f.rows >= (F.rowsMin || 1) && f.cols >= (F.colsMin || 1)));
@@ -296,7 +297,7 @@
     const R = rng(o.seed);
     const { score } = numberScores(draws, o.weights);
     const F = buildFilter(draws, V1 ? 0.90 : 0.97);
-    let dec = null;
+    let dec = null, runBlocks = null;
     /* 사용자 조건(직접 다시 뽑기): 준 항목만 기본 필터를 덮어씀. base:false 면 나머지 기본 필터를 끔 */
     if (o.cond) {
       const c = o.cond;
@@ -308,6 +309,8 @@
       if (c.ac && c.ac.length) { F.acSet = c.ac.slice(); F.acMin = 0; }
       if (c.sumMin != null) F.sumMin = c.sumMin;
       if (c.sumMax != null) F.sumMax = c.sumMax;
+      /* ⑧ 연번: runs = 가장 긴 연번 길이(1=연번 없음), pairs = 붙은 쌍 개수, blocks = 후보를 만들 때 미리 넣어 둘 연번 길이 */
+      if (c.run && c.run.runs && c.run.runs.length) { F.runSet = c.run.runs.slice(); F.runMax = 6; if (c.run.pairs && c.run.pairs.length) F.pairSet = c.run.pairs.slice(); runBlocks = (c.run.blocks || []).slice(); }
       /* ⑥ 번호대 개수를 정하면 기본 필터의 '한 번호대 몰림·빈 번호대'(1~10·11~20… 기준)는 끔 — 사용자가 고른 번호대가 우선 */
       if (c.dec && c.dec.some(v => v != null)) { dec = c.dec.map(v => v == null ? null : +v); F.maxZone = 6; F.emptyZonesMax = 5; }
     }
@@ -322,6 +325,14 @@
     const seen = new Set();
     for (let t = 0; t < o.candidates; t++) {
       const pick = new Set(o.fixed.filter(x => !ex.has(x)));
+      /* ⑧ 드문 연번(3연번·2연번 2쌍 등)은 무작위로는 잘 안 나와서, 후보 대부분에 그 연번을 먼저 넣고 나머지를 채움 */
+      if (runBlocks && runBlocks.length && R() < 0.85) for (const L of runBlocks) {
+        if (pick.size + L > 6) break;
+        const st = []; let tot = 0;
+        for (let s = 1; s + L - 1 <= N; s++) { let ok = !pick.has(s - 1) && !pick.has(s + L), w = 0; for (let x = s; x < s + L && ok; x++) { if (pick.has(x) || ex.has(x)) ok = false; else w += wts[x]; } if (ok && w > 0) { st.push([s, w]); tot += w; } }
+        if (!tot) break;
+        let r = R() * tot; for (const [s, w] of st) { r -= w; if (r <= 0) { for (let x = s; x < s + L; x++) pick.add(x); break; } }
+      }
       let guard = 0;
       if (dec) {
         /* 번호대 개수를 지킨 채로 뽑기: 아직 모자란 번호대(지정) + 남는 자리(미지정 번호대)에서만 고름 */
@@ -421,5 +432,5 @@
     return { winnerPass: passW / cntW, randomPass: passR / samples, lift: (passW / cntW) / (passR / samples) };
   }
 
-  root.LottoEngine = { ratioQuota, N, K, LOW_MAX, WINDOWS, rng, features, validate, carryNeighbor7, numberStats, patternDist, numberScores, buildFilter, passFilter, popularityPenalty, generate, generateCore, generateV3, popularityPenaltyV1, setPopModel, popIndex, backtestNumbers, filterLift, maxRun, acValue, endingPattern, DEC, decCounts, decOk, slipFeat };
+  root.LottoEngine = { ratioQuota, N, K, LOW_MAX, WINDOWS, rng, features, validate, carryNeighbor7, numberStats, patternDist, numberScores, buildFilter, passFilter, popularityPenalty, generate, generateCore, generateV3, popularityPenaltyV1, setPopModel, popIndex, backtestNumbers, filterLift, maxRun, runPairs, acValue, endingPattern, DEC, decCounts, decOk, slipFeat };
 })(typeof globalThis !== "undefined" ? globalThis : window);

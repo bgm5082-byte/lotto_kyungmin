@@ -260,7 +260,7 @@
 <section id="s-gen">
   <div class="card">
     <h2>직접 다시 뽑기</h2>
-    <div class="muted">① 번호를 입력하고, ②~⑦은 칸을 눌러 보기에서 고른 뒤 <b>조합 생성</b>을 누르세요. 조건에 맞는 조합만 골라서 뽑아요. 보기 옆 괄호 안 %는 지금까지 1등 번호 중 그 조건에 맞았던 비율이에요.</div>
+    <div class="muted">① 번호를 입력하고, ②~⑧은 칸을 눌러 보기에서 고른 뒤 <b>조합 생성</b>을 누르세요. 조건에 맞는 조합만 골라서 뽑아요. 보기 옆 괄호 안 %는 지금까지 1등 번호 중 그 조건에 맞았던 비율이에요.</div>
   </div>
   <div class="card">
     <h3 class="gh" style="margin-top:0">① 고정수 · 제외수 <span class="muted" id="gPadInfo"></span></h3>
@@ -307,6 +307,11 @@
     <details style="margin-top:12px"><summary><b>지금까지 1등 번호를 용지에 찍어 본 결과</b></summary><div id="slipStats"></div></details>
   </div>
   <div class="card">
+    <h3 class="gh" style="margin-top:0">⑧ 연번 (연속 번호) <span class="muted" id="gRunInfo"></span></h3>
+    <div class="muted" style="font-size:12px;margin-bottom:10px">연번은 7·8처럼 바로 이어지는 번호예요. <b>2연번</b>은 2개(7 8), <b>3연번</b>은 3개(7 8 9)가 이어진 거예요. 보기 옆 %는 지금까지 1등 번호 중 그 모양이 나온 비율이고, 괄호 안은 아무렇게나 고른 조합의 비율이에요.</div>
+    <label class="sel">연번 모양<small>고른 모양만 나오게 뽑아요</small><select id="gRunSel"></select></label>
+  </div>
+  <div class="card">
     <h3 class="gh" style="margin-top:0">그 밖의 설정</h3>
     <div class="controls">
       <label>분석 방식<select id="gMode">
@@ -328,7 +333,7 @@
         <option value="0">사용 안 함</option>
       </select></label>
     </div>
-    <label class="chk"><input type="checkbox" id="gBase" checked> 나머지 기본 필터도 적용 (연번은 2연번까지, 끝수, 이월·이웃수, 한 번호대 몰림, 첫수~끝수 간격)</label>
+    <label class="chk"><input type="checkbox" id="gBase" checked> 나머지 기본 필터도 적용 (⑧ 연번을 기본으로 두면 2연번까지, 끝수, 이월·이웃수, 한 번호대 몰림, 첫수~끝수 간격)</label>
     <div id="gCheck" style="margin-top:10px"></div>
     <div class="rowbtns" style="margin-top:10px">
       <button class="btn" id="gRun">조합 생성</button>
@@ -589,7 +594,7 @@
   const parseList = (s) => (s || "").split(/[^0-9]+/).map(Number).filter(n => n >= 1 && n <= 45);
   /* ---------- 직접 다시 뽑기: ① 고정수·제외수(숫자 입력) ②~⑤ 홀짝·저고·AC·합계 ⑥ 번호대별 개수(보기에서 선택) ---------- */
   const sumOf = (a) => a.reduce((x, y) => x + y, 0);
-  const featOf = (nums) => ({ odd: nums.filter(n => n % 2).length, low: nums.filter(n => n <= E.LOW_MAX).length, ac: E.acValue(nums), sum: sumOf(nums), dec: E.decCounts(nums), sl: E.slipFeat(nums) });
+  const featOf = (nums) => ({ odd: nums.filter(n => n % 2).length, low: nums.filter(n => n <= E.LOW_MAX).length, ac: E.acValue(nums), run: E.maxRun(nums), pairs: E.runPairs(nums), sum: sumOf(nums), dec: E.decCounts(nums), sl: E.slipFeat(nums) });
   const histF = draws.map(d => featOf(d.nums));
   const fmtP = (p) => p >= 10 ? p.toFixed(0) + "%" : p >= 0.05 ? p.toFixed(1) + "%" : "0%";
   const shareOf = (fn) => histF.filter(fn).length / histF.length * 100;
@@ -599,7 +604,20 @@
   const DEF = { odd: [2, 3, 4], low: [2, 3, 4], ac: [7, 8, 9, 10], sumMin: DF.sumMin, sumMax: DF.sumMax };
   const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
   const SLDEF = { lineMax: DF.lineMax, chainMax: 6, rowsMin: 1, colsMin: 1 };
-  const G = { odd: DEF.odd.slice(), low: DEF.low.slice(), ac: DEF.ac.slice(), dec: [null, null, null, null, null], slip: Object.assign({}, SLDEF) };
+  const G = { odd: DEF.odd.slice(), low: DEF.low.slice(), ac: DEF.ac.slice(), dec: [null, null, null, null, null], slip: Object.assign({}, SLDEF), run: "def" };
+  /* ⑧ 연번 보기: runs = 가장 긴 연번 길이(1=연번 없음), pairs = 이어진 쌍 개수, blocks = 엔진이 후보에 미리 넣는 연번 */
+  const RUNOPT = [
+    { k: "def", t: "기본 · 2연번까지 (연번 없음 또는 2연번)", runs: [1, 2] },
+    { k: "any", t: "상관없음 (3연번 이상도 허용)", runs: [1, 2, 3, 4, 5, 6] },
+    { k: "none", t: "연번 없음", runs: [1] },
+    { k: "has", t: "연번 꼭 넣기 (2연번 이상 아무거나)", runs: [2, 3, 4, 5, 6] },
+    { k: "p1", t: "2연번 1쌍만 (예: 7 8)", runs: [2], pairs: [1] },
+    { k: "p2", t: "2연번 2쌍 (예: 7 8 · 20 21)", runs: [2], pairs: [2], blocks: [2, 2] },
+    { k: "r3", t: "3연번 (예: 7 8 9)", runs: [3], blocks: [3] },
+    { k: "r4", t: "4연번 이상 (예: 7 8 9 10)", runs: [4, 5, 6], blocks: [4] },
+  ];
+  const runOpt = () => RUNOPT.find(o => o.k === G.run) || RUNOPT[0];
+  const runOk = (o, h) => o.runs.includes(h.run) && (!o.pairs || o.pairs.includes(h.pairs));
   const slipOk = (s, g) => s.line <= g.lineMax && s.chain <= g.chainMax && s.rows >= g.rowsMin && s.cols >= g.colsMin;
   const decSet = () => G.dec.some(v => v != null);
   let gFix = [], gEx = [], lastGen = [];
@@ -666,6 +684,11 @@
     Object.entries(SLOPT).forEach(([k, d]) => { const s = $("#" + d.id); s.value = String(G.slip[k]); if (s.value !== String(G.slip[k])) { G.slip[k] = SLDEF[k]; s.value = String(SLDEF[k]); } s.classList.toggle("set", G.slip[k] !== SLDEF[k]); });
     $("#gSlipInfo").textContent = slipSet() ? "· 기본에서 바꿈" : "· 기본";
   };
+  /* 전체 8,145,060개 조합을 모두 센 값: [가장 긴 연번, 이어진 쌍 수, 조합 수] */
+  const RUNALL = [[1, 0, 3838380], [2, 1, 3290040], [2, 2, 548340], [2, 3, 9880], [3, 2, 365560], [3, 3, 59280], [3, 4, 780], [4, 3, 29640], [4, 4, 1560], [5, 4, 1560], [6, 5, 40]];
+  const fillRun = () => { $("#gRunSel").innerHTML = RUNOPT.map(o => `<option value="${o.k}">${o.t} · 1등 ${fmtP(shareOf(h => runOk(o, h)))} (무작위 ${fmtP(RUNALL.filter(([r, p]) => runOk(o, { run: r, pairs: p })).reduce((x, y) => x + y[2], 0) / 8145060 * 100)})</option>`).join(""); };
+  const syncRun = () => { if (!RUNOPT.some(o => o.k === G.run)) G.run = "def"; $("#gRunSel").value = G.run; $("#gRunSel").classList.toggle("set", G.run !== "def"); $("#gRunInfo").textContent = G.run === "def" ? "· 기본" : "· " + runOpt().t.split(" (")[0]; };
+  $("#gRunSel").onchange = () => { G.run = $("#gRunSel").value; syncRun(); checkCond(); };
   /* 지난 1등 번호를 용지에 찍어 본 결과 (무작위 비율은 전체 8,145,060개 조합을 모두 세어 둔 값) */
   (() => {
     const MATH = { line: { 2: 44.43, 3: 51.11, 4: 4.33, 5: 0.12 }, chain: { 1: 6.99, 2: 79.31, 3: 12.97, 4: 0.71, 5: 0.02 },
@@ -735,6 +758,10 @@
     if (gFix.length >= 2) { const fs = E.slipFeat(gFix);
       if (fs.line > G.slip.lineMax) warn.push(`고정수(${gFix.join(", ")})가 용지에서 이미 한 줄에 ${fs.line}개 놓여요. ⑦ '한 줄 최대'를 ${fs.line}개 이상으로 바꾸거나 고정수를 바꿔 주세요.`);
       if (fs.chain > G.slip.chainMax) warn.push(`고정수(${gFix.join(", ")})가 용지에서 이미 ${fs.chain}개 붙어 있어요. ⑦ '붙어서 일자'를 바꾸거나 고정수를 바꿔 주세요.`); }
+    /* ⑧ 고정수만으로 이미 연번 조건을 넘는지 */
+    if (G.run !== "def" && gFix.length >= 2) { const ro = runOpt(), fr = E.maxRun(gFix), fp = E.runPairs(gFix);
+      if (fr > Math.max(...ro.runs)) warn.push(`고정수(${gFix.join(", ")})에 이미 ${fr}연번이 있어요. ⑧ 연번을 바꾸거나 고정수를 바꿔 주세요.`);
+      else if (ro.pairs && fp > Math.max(...ro.pairs)) warn.push(`고정수(${gFix.join(", ")})에 이미 연번이 ${fp}쌍 있어요. ⑧ 연번을 바꾸거나 고정수를 바꿔 주세요.`); }
     /* ⑥ 번호대 개수 점검 */
     let decOk = true;
     if (decSet()) {
@@ -781,14 +808,14 @@
       const lo = ext(true), hi = ext(false);
       if (sMax < lo || sMin > hi) warn.push(`고정수·제외수${decSet() ? "·⑥ 번호대" : ""}로 만들 수 있는 합계는 ${lo}~${hi}라서, 고른 합계 ${sMin}~${sMax}와 겹치지 않아요.`);
     }
-    const okF = (h) => G.odd.includes(h.odd) && G.low.includes(h.low) && G.ac.includes(h.ac) && h.sum >= sMin && h.sum <= sMax && G.dec.every((v, i) => v == null || h.dec[i] === v) && slipOk(h.sl, G.slip);
+    const okF = (h) => G.odd.includes(h.odd) && G.low.includes(h.low) && G.ac.includes(h.ac) && h.sum >= sMin && h.sum <= sMax && G.dec.every((v, i) => v == null || h.dec[i] === v) && slipOk(h.sl, G.slip) && (G.run === "def" || runOk(runOpt(), h));
     return { sMin, sMax, warn, hit: histF.filter(okF).length, rnd: getRandF().filter(okF).length / getRandF().length * 100 };
   };
   const checkCond = () => {
     const st = condState();
     $("#gSumInfo").textContent = `과거 1등 중 ${fmtP(shareOf(h => h.sum >= st.sMin && h.sum <= st.sMax))}`;
     $("#gCheck").innerHTML = (st.warn.length ? `<div class="note warn">${st.warn.map(esc).join("<br>")}</div>` : "") +
-      `<div class="note">②~⑦ 조건을 모두 만족한 과거 1등: <b>${st.hit.toLocaleString()}회</b> / ${histF.length.toLocaleString()}회 (${fmtP(st.hit / histF.length * 100)}).<br>아무렇게나 고른 조합 중에서도 약 <b>${fmtP(st.rnd)}</b>가 이 조건에 맞아요. 두 비율이 비슷하면 조건은 범위만 좁힐 뿐, 당첨 확률을 바꾸지 않는다는 뜻이에요.</div>`;
+      `<div class="note">②~⑧ 조건을 모두 만족한 과거 1등: <b>${st.hit.toLocaleString()}회</b> / ${histF.length.toLocaleString()}회 (${fmtP(st.hit / histF.length * 100)}).<br>아무렇게나 고른 조합 중에서도 약 <b>${fmtP(st.rnd)}</b>가 이 조건에 맞아요. 두 비율이 비슷하면 조건은 범위만 좁힐 뿐, 당첨 확률을 바꾸지 않는다는 뜻이에요.</div>`;
     return st;
   };
   const buildCond = (st) => { /* 기본값 그대로인 항목은 보내지 않음 → 기본 추천과 같은 방식 유지 */
@@ -799,6 +826,7 @@
     if (!base || st.sMin !== DEF.sumMin || st.sMax !== DEF.sumMax) { c.sumMin = st.sMin; c.sumMax = st.sMax; }
     if (decSet()) c.dec = G.dec.slice();
     if (!base || slipSet()) c.slip = Object.assign({}, G.slip);
+    if (G.run !== "def") { const ro = runOpt(); c.run = { runs: ro.runs.slice(), pairs: ro.pairs ? ro.pairs.slice() : null, blocks: ro.blocks ? ro.blocks.slice() : null }; }
     return c;
   };
   let genBusy = false;
@@ -826,7 +854,7 @@
       try { mc.stop(); } catch (e) {}
     }
     $("#genTitle").textContent = `뽑은 조합 ${g.picks.length}게임 · ${last.drw + 1}회용`;
-    $("#genOut").innerHTML = !g.picks.length ? `<div class="note warn"><b>모든 조건을 함께 만족하는 조합을 찾지 못했어요.</b><br>②~⑦ 중 하나를 '상관없음'(기본)으로 바꾸거나 범위를 넓혀 보세요. 고정수·제외수를 줄여도 돼요.</div>` :
+    $("#genOut").innerHTML = !g.picks.length ? `<div class="note warn"><b>모든 조건을 함께 만족하는 조합을 찾지 못했어요.</b><br>②~⑧ 중 하나를 '상관없음'(기본)으로 바꾸거나 범위를 넓혀 보세요. 고정수·제외수를 줄여도 돼요.</div>` :
       renderGames(g.picks) + `<div class="muted" style="margin-top:6px">조건 통과 후보 ${g.poolSize.toLocaleString()}개 중에서 골랐어요 · 계산 ${(ms / 1000).toFixed(1)}초` +
       (more ? `<br>조건이 좁아서 후보를 더 많이 만들고, 게임끼리 겹치는 번호 제한도 풀어서 다시 뽑았어요.` : "") +
       (g.picks.length && g.picks.length < games ? `<br><b>조건에 맞는 조합이 부족해서 ${g.picks.length}게임만 나왔어요.</b> 조건을 조금 넓혀 보세요.` : "") + `</div>`;
@@ -837,8 +865,8 @@
   $("#gRun").onclick = runGen;
   $("#gSaveAll").onclick = () => { if (lastGen.length) addRecord({ kind: "생성", drw: last.drw + 1, games: lastGen.map(p => p.nums) }); };
   $("#gCopy").onclick = () => copyText(`${last.drw + 1}회 직접 뽑은 조합\n` + lastGen.map((p, i) => `${i + 1}. ${p.nums.map(n => String(n).padStart(2, "0")).join(" ")}`).join("\n"));
-  const syncSels = () => { ["odd", "low", "ac"].forEach(k => pickSel(k, G[k])); $("#gSumSel").value = "-1"; syncSumSel(); syncDec(); syncSlip(); };
-  const resetGen = () => { gFix = []; gEx = []; $("#gFixIn").value = $("#gExIn").value = ""; G.odd = DEF.odd.slice(); G.low = DEF.low.slice(); G.ac = DEF.ac.slice(); G.dec = [null, null, null, null, null]; G.slip = Object.assign({}, SLDEF); setSum(DEF.sumMin, DEF.sumMax); $("#gBase").checked = true; syncNums(); syncSels(); checkCond(); };
+  const syncSels = () => { ["odd", "low", "ac"].forEach(k => pickSel(k, G[k])); $("#gSumSel").value = "-1"; syncSumSel(); syncDec(); syncSlip(); syncRun(); };
+  const resetGen = () => { gFix = []; gEx = []; $("#gFixIn").value = $("#gExIn").value = ""; G.odd = DEF.odd.slice(); G.low = DEF.low.slice(); G.ac = DEF.ac.slice(); G.dec = [null, null, null, null, null]; G.slip = Object.assign({}, SLDEF); G.run = "def"; setSum(DEF.sumMin, DEF.sumMax); $("#gBase").checked = true; syncNums(); syncSels(); checkCond(); };
   $("#gReset").onclick = () => { resetGen(); toast("조건을 기본값으로 되돌렸어요"); };
   $("#gGames").innerHTML = Array.from({ length: 50 }, (_, i) => `<option value="${i + 1}"${i === 9 ? " selected" : ""}>${i + 1}게임</option>`).join("");
   const GKEYS = ["gMode", "gGames", "gPreset", "gPop"];
@@ -852,13 +880,14 @@
     if (savedG.sumMin && savedG.sumMax) setSum(savedG.sumMin, savedG.sumMax);
     if (savedG.base === false) $("#gBase").checked = false;
     if (Array.isArray(savedG.dec) && savedG.dec.length === 5) G.dec = savedG.dec.map((v, i) => v == null || v === "" || !(+v >= 0 && +v <= DECCAP[i]) ? null : Math.round(+v));
+    if (typeof savedG.run === "string") G.run = savedG.run;
     if (savedG.slip && typeof savedG.slip === "object") Object.keys(SLDEF).forEach(k => { const v = +savedG.slip[k]; if (Number.isFinite(v)) G.slip[k] = v; });
   }
   if (!$("#gGames").value) $("#gGames").value = "10";
-  syncNums(); syncSels();
+  fillRun(); syncNums(); syncSels();
   document.addEventListener("tabshown", (e) => { if (e.detail === "gen") checkCond(); });
   if (location.hash === "#gen") checkCond();
-  $("#gSave").onclick = () => { addNums("fix"); addNums("ex"); const o = {}; GKEYS.forEach(k => o[k] = $("#" + k).value); const [a, b] = readSum(); Object.assign(o, { v3: 1, gFixed: gFix.join(","), gEx: gEx.join(","), odd: G.odd, low: G.low, ac: G.ac, sumMin: a, sumMax: b, base: $("#gBase").checked, dec: G.dec.slice(), slip: Object.assign({}, G.slip) }); toast(store.set("gen", o) ? "이 기기에 기본값으로 저장했어요" : "이 브라우저는 저장을 막고 있어요"); };
+  $("#gSave").onclick = () => { addNums("fix"); addNums("ex"); const o = {}; GKEYS.forEach(k => o[k] = $("#" + k).value); const [a, b] = readSum(); Object.assign(o, { v3: 1, gFixed: gFix.join(","), gEx: gEx.join(","), odd: G.odd, low: G.low, ac: G.ac, sumMin: a, sumMax: b, base: $("#gBase").checked, dec: G.dec.slice(), slip: Object.assign({}, G.slip), run: G.run }); toast(store.set("gen", o) ? "이 기기에 기본값으로 저장했어요" : "이 브라우저는 저장을 막고 있어요"); };
   document.addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b) goTab(b.dataset.go); });
 
   /* 저장함 · 당첨 확인 */
